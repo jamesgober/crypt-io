@@ -1,6 +1,6 @@
 [package]
 name = "crypt-io"
-version = "1.7.0"
+version = "1.8.0"
 edition = "2024"
 rust-version = "1.85"
 readme = "README.md"
@@ -120,6 +120,11 @@ sign-ed25519 = ["std", "dep:aws-lc-rs"]                     # Ed25519 (RFC 8032)
 sign-rsa = ["std", "dep:aws-lc-rs", "aws-lc-rs?/ring-io"]   # RSA PKCS#1 v1.5 with SHA-256, 2048-8192 bits
 sign-p256 = ["std", "dep:aws-lc-rs"]                        # ECDSA P-256 SHA-256, verify only (1.5.0)
 sign-all = ["sign-ed25519", "sign-rsa", "sign-p256"]
+# Ed25519 in pure Rust (1.8.0): the same `Ed25519SigningKey` and
+# `Ed25519PublicKey` as `sign-ed25519`, over `ed25519-dalek`, with no C
+# compiler (static musl builds). If `sign-ed25519` is also on, AWS-LC
+# serves those types and this backend only takes part in tests.
+sign-ed25519-pure = ["dep:ed25519-dalek"]
 
 # One-time passwords (1.5.0): HOTP (RFC 4226) and TOTP (RFC 6238) with
 # HMAC-SHA1, which every authenticator app uses. Legacy HMAC-SHA1 lives
@@ -185,6 +190,10 @@ zeroize = { version = "1.7", optional = true, default-features = false, features
 # `prebuilt-nasm` feature. `ring-io` (pure Rust, `untrusted`) exposes
 # the RSA modulus so `modulus_bits` is exact.
 aws-lc-rs = { version = "1.19", optional = true, default-features = false, features = ["aws-lc-sys"] }
+# Pure-Rust Ed25519 (`sign-ed25519-pure`, 1.8.0): no C compiler, so it
+# builds for static musl targets. `fast` uses precomputed tables and
+# `zeroize` wipes the signing key on drop. PKCS#8 is parsed in-crate.
+ed25519-dalek = { version = "3", optional = true, default-features = false, features = ["fast", "zeroize"] }
 
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }

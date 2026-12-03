@@ -224,11 +224,11 @@ assert!(body.is_empty());
 
 With the default `zeroize` feature the writes are volatile, so the compiler cannot drop them. Both functions work without `std` (`default-features = false, features = ["zeroize"]`). New in 1.2.0.
 
-### Signatures (opt-in, 1.3.0; checks 1.4.0; P-256 and passkeys 1.5.0)
+### Signatures (opt-in, 1.3.0; checks 1.4.0; P-256 and passkeys 1.5.0; pure-Rust Ed25519 1.8.0)
 
 ```toml
 [dependencies]
-crypt-io = { version = "1.7", features = ["sign-ed25519", "sign-rsa", "sign-p256"] }
+crypt-io = { version = "1.8", features = ["sign-ed25519", "sign-rsa", "sign-p256"] }
 ```
 
 ```rust,ignore
@@ -256,6 +256,15 @@ let passkey = crypt_io::sign::CosePublicKey::from_cose_key(&credential_public_ke
 passkey.check(&authenticator_data_and_client_data_hash, &assertion_signature)?;
 ```
 
+Ed25519 only, with no C compiler (static musl binaries, `no_std` targets):
+
+```toml
+[dependencies]
+crypt-io = { version = "1.8", features = ["sign-ed25519-pure"] }
+```
+
+`sign-ed25519-pure` (1.8.0) gives the same `Ed25519SigningKey` and `Ed25519PublicKey` in pure Rust, over `ed25519-dalek`. Every input gets the same answer as on AWS-LC: the same keys and PKCS#8 documents, the same signatures, the same checks and errors. Signing is constant time and the seed is wiped on drop. On Linux x86-64 it signs in about 10 µs (AWS-LC 4.5 µs) and checks in about 21 µs (AWS-LC 20 µs). If `sign-ed25519` is also on, AWS-LC is used.
+
 ### One-time passwords (opt-in, 1.5.0)
 
 ```rust,ignore
@@ -267,7 +276,7 @@ let step = otp::totp_check(&secret, "492039", unix_seconds, 6, 1)?;  // ±30 s; 
 
 HOTP (RFC 4226) and TOTP (RFC 6238) with HMAC-SHA1, which every authenticator app uses (feature `otp`; pure Rust since 1.7.0, before that AWS-LC). Checks are constant time and return the matched step, so a replay guard is one comparison. HMAC-SHA1 is legacy and exists only in this module. Secrets must be at least 16 bytes (128 bits, as RFC 4226 requires); older 10-byte (80-bit) enrolments are refused on purpose, so re-enrol those users.
 
-The signing features and `aead-aws-lc` use AWS-LC (through `aws-lc-rs`, the backend tls-net uses), which is C and assembly: they need a C compiler, and on Windows x86-64 either NASM or the `prebuilt-nasm` feature. The first build takes about 15 to 25 seconds longer. The default build does not include them and stays pure Rust. Private keys are cleansed when dropped, `Debug` never prints them, and RSA keys below 2048 bits are refused.
+The signing features (except `sign-ed25519-pure`) and `aead-aws-lc` use AWS-LC (through `aws-lc-rs`, the backend tls-net uses), which is C and assembly: they need a C compiler, and on Windows x86-64 either NASM or the `prebuilt-nasm` feature. The first build takes about 15 to 25 seconds longer. The default build does not include them and stays pure Rust. Private keys are cleansed when dropped, `Debug` never prints them, and RSA keys below 2048 bits are refused.
 
 ### Usage limits
 
@@ -285,7 +294,7 @@ See [`docs/API.md`](docs/API.md) for the full reference.
 **crypt-io** is intentionally focused:
 
 - **Symmetric crypto first,** done well; signatures behind opt-in features.
-- **No reinvention.** Primitives come from RustCrypto and BLAKE3 (battle-tested, widely audited), and from AWS-LC for the opt-in signatures.
+- **No reinvention.** Primitives come from RustCrypto and BLAKE3 (battle-tested, widely audited), and from AWS-LC and `ed25519-dalek` for the opt-in signatures.
 - **Simple API.** Encrypt in two lines. Hash in one. The easy path is the secure path.
 - **Algorithm agility.** ChaCha20-Poly1305 by default, AES-256-GCM when you want hardware acceleration, XChaCha20-Poly1305 for very high message counts. Same `Crypt` API either way.
 - **Constant-time discipline.** MAC checks use upstream constant-time comparators, never `==`, and `Tag` makes `==` constant-time when you compare tags yourself.
@@ -356,7 +365,7 @@ Reproduce: `cargo bench --all-features` (numbers vary by hardware — see PERFOR
 - [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) — measured throughput, contract-check matrix, parameter-choice guidance.
 - [`docs/FILE_FORMAT.md`](docs/FILE_FORMAT.md) — stream (v1, v2) and sealed wire format specs, with test vectors.
 - [`CHANGELOG.md`](CHANGELOG.md) — per-version Added / Changed / Security entries.
-- [`docs/release/`](docs/release) — per-release notes (`v0.2.0.md`, `v0.3.0.md`, …, `v1.5.0.md`).
+- [`docs/release/`](docs/release) — per-release notes (`v0.2.0.md`, `v0.3.0.md`, …, `v1.8.0.md`).
 
 <hr>
 

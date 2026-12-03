@@ -11,15 +11,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- A memory test that a dropped `Blake3Mac` no longer holds its key or
-  its buffered input (feature `zeroize`). `docs/SECURITY.md` states the
-  wipe; only the HMAC types had a test for it.
-
 ### Changed
 
 ### Fixed
 
 ### Security
+
+---
+
+## [1.8.0] - 2026-12-03
+
+Ed25519 in pure Rust, for builds with no C compiler. No change to any
+existing behaviour or output. MSRV stays 1.85.
+
+Release notes: [`docs/release/v1.8.0.md`](docs/release/v1.8.0.md).
+
+### Added
+
+- **Feature `sign-ed25519-pure`.** The same `Ed25519SigningKey`,
+  `Ed25519PublicKey` and Ed25519 COSE keys, on `ed25519-dalek` instead
+  of AWS-LC. It needs no C compiler, so static
+  `x86_64-unknown-linux-musl` binaries can sign and check, and no
+  `std`. Every input gets the same answer as with `sign-ed25519`: the
+  same keys and PKCS#8 documents accepted and refused (with the same
+  messages), the same signatures, the same checks. Signing is constant
+  time, and the seed and expanded key are wiped when the key is
+  dropped. If `sign-ed25519` is also on, AWS-LC is used. New optional
+  dependency: `ed25519-dalek` 3 (Rust 1.85).
+- On Linux x86-64 the pure backend signs in about 10 µs (AWS-LC
+  4.5 µs) and checks in about 21 µs (AWS-LC 20 µs). On Windows it is
+  faster than AWS-LC's MSVC build: 10 µs against 28 µs to sign, 21 µs
+  against 94 µs to check.
+
+### Changed
+
+- `Ed25519PublicKey::from_bytes` docs now say what both backends do:
+  any 32 bytes are taken, and a key that is not a point or not
+  canonically encoded fails every check. This is how it has behaved
+  since 1.4.0.
+
+### Tests
+
+- With both Ed25519 features on, the two backends are run against each
+  other: random keys and messages (signatures must be byte for byte
+  equal and check on both), every small-order and non-canonical key
+  encoding, non-reduced `S`, every single-bit flip of a signature, and
+  39 PKCS#8 documents, valid and broken.
+- The RFC 8032, RFC 8463, Wycheproof and COSE Ed25519 tests run with
+  `sign-ed25519-pure` alone too.
+- A memory test that a dropped Ed25519 signing key leaves no copy of
+  its seed, and one that a dropped `Blake3Mac` no longer holds its key
+  or its buffered input (feature `zeroize`).
+- CI builds `sign-ed25519-pure` for `x86_64-unknown-linux-musl` with
+  `CC=false` and fails if it pulls AWS-LC or `cc`, runs the signature
+  tests as a static musl binary, and builds it for
+  `thumbv7em-none-eabihf`.
 
 ---
 
@@ -194,6 +240,7 @@ Release notes: [`docs/release/v1.5.0.md`](docs/release/v1.5.0.md).
   partial-feature doc builds; the fuzz build now compiles the signing
   and OTP targets.
 
+[1.8.0]: https://github.com/jamesgober/crypt-io/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/jamesgober/crypt-io/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/jamesgober/crypt-io/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/jamesgober/crypt-io/compare/v1.4.0...v1.5.0
@@ -1657,5 +1704,5 @@ the deliberate stable cut.
 - Feature flags for AEAD (chacha20, aes-gcm), hashing (blake3, sha2), MAC (hmac, blake3 keyed), KDF (hkdf, argon2), stream encryption.
 - Dependencies wired: `mod-rand` for CSPRNG, `error-forge` for errors, optional `log-io` and `metrics-lib`.
 
-[Unreleased]: https://github.com/jamesgober/crypt-io/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/jamesgober/crypt-io/compare/v1.8.0...HEAD
 [0.1.0]: https://github.com/jamesgober/crypt-io/releases/tag/v0.1.0

@@ -120,6 +120,7 @@ jobs:
       - run: cargo build --no-default-features --features std,getrandom,aead-chacha20
       - run: cargo build --no-default-features --features zeroize,mac-blake3
       - run: cargo build --no-default-features --features aead-aws-lc,aead-chacha20,aead-aes-gcm
+      - run: cargo build --no-default-features --features sign-ed25519-pure
 
   docs-features:
     name: Docs (partial feature sets)
@@ -144,6 +145,7 @@ jobs:
       - run: cargo doc --no-deps --no-default-features --features std,stream
       - run: cargo doc --no-deps --no-default-features --features kdf-pbkdf2
       - run: cargo doc --no-deps --no-default-features --features sign-ed25519
+      - run: cargo doc --no-deps --no-default-features --features sign-ed25519-pure
       - run: cargo doc --no-deps --no-default-features --features sign-rsa
       - run: cargo doc --no-deps --no-default-features --features sign-p256
       - run: cargo doc --no-deps --no-default-features --features otp
@@ -160,7 +162,7 @@ jobs:
       fail-fast: false
       matrix:
         rust: [stable, "1.85.0"]
-        features: ["sign-ed25519", "sign-rsa", "sign-p256", "sign-all,hash-sha2", "otp", "otp,zeroize", "kdf-pbkdf2", "kdf-pbkdf2,zeroize,mac-hmac", "std,aead-chacha20,stream", "std,aead-chacha20,aead-aes-gcm,hash-sha2,mac-hmac,kdf-hkdf,kdf-argon2,stream", "aead-aws-lc,aead-chacha20,aead-aes-gcm,stream,zeroize", "preset-minimal"]
+        features: ["sign-ed25519", "sign-ed25519-pure", "sign-ed25519-pure,std,hash-sha2", "sign-rsa", "sign-p256", "sign-all,hash-sha2", "otp", "otp,zeroize", "kdf-pbkdf2", "kdf-pbkdf2,zeroize,mac-hmac", "std,aead-chacha20,stream", "std,aead-chacha20,aead-aes-gcm,hash-sha2,mac-hmac,kdf-hkdf,kdf-argon2,stream", "aead-aws-lc,aead-chacha20,aead-aes-gcm,stream,zeroize", "preset-minimal"]
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@master
@@ -171,11 +173,17 @@ jobs:
       - run: cargo clippy --lib --tests --no-default-features --features ${{ matrix.features }} -- -D warnings
       - run: cargo test --lib --tests --no-default-features --features ${{ matrix.features }}
       - run: cargo test --doc --no-default-features --features ${{ matrix.features }}
-      # AWS-LC (C) comes only with a `sign-*` or `aead-aws-lc` feature.
-      # `otp` is pure Rust since 1.7.0.
+      # AWS-LC (C) comes only with `sign-ed25519`, `sign-rsa`,
+      # `sign-p256` or `aead-aws-lc`. `otp` is pure Rust since 1.7.0,
+      # `sign-ed25519-pure` since it was added in 1.8.0.
       - name: No C backend unless asked for
-        if: ${{ !contains(matrix.features, 'sign-') && !contains(matrix.features, 'aead-aws-lc') }}
         run: |
+          case ",${{ matrix.features }}," in
+            *,sign-ed25519,*|*,sign-rsa,*|*,sign-p256,*|*,sign-all,*|*,aead-aws-lc,*)
+              echo "AWS-LC asked for"
+              exit 0
+              ;;
+          esac
           if cargo tree --no-default-features --features ${{ matrix.features }} -e normal,build --prefix none | grep -E '^aws-lc'; then
             echo "::error::features '${{ matrix.features }}' pull AWS-LC"
             exit 1
@@ -203,6 +211,10 @@ jobs:
       - run: >-
           cargo build --target thumbv7em-none-eabihf --no-default-features
           --features zeroize,mac-blake3
+      # Pure-Rust Ed25519 needs neither std nor a C compiler.
+      - run: >-
+          cargo build --target thumbv7em-none-eabihf --no-default-features
+          --features sign-ed25519-pure
       # The same set and the no-`zeroize` fallback, tested on the host.
       - run: cargo test --no-default-features --features zeroize,mac-blake3 --lib
       - run: cargo test --no-default-features --features zeroize,mac-blake3 --doc
@@ -215,6 +227,42 @@ jobs:
           --features getrandom,aead-chacha20,aead-aes-gcm,hash-blake3,hash-sha2,mac-hmac,mac-blake3,kdf-hkdf,kdf-argon2,stream,zeroize
         env:
           RUSTFLAGS: '-D warnings --cfg getrandom_backend="custom"'
+
+  # Static musl binary with no C compiler: `sign-ed25519-pure` must not
+  # pull AWS-LC or anything else that builds C. `CC=false` makes any
+  # build script that tries fail.
+  musl:
+    name: musl, no C compiler (sign-ed25519-pure)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rust: [stable, "1.85.0"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust }}
+          targets: x86_64-unknown-linux-musl
+      - name: No C in the dependency tree
+        run: |
+          if cargo tree --target x86_64-unknown-linux-musl --no-default-features --features sign-ed25519-pure,std,hash-sha2 -e normal,build --prefix none | grep -E '^(aws-lc|cc) '; then
+            echo "::error::sign-ed25519-pure pulls a C build"
+            exit 1
+          fi
+      - run: cargo build --target x86_64-unknown-linux-musl --no-default-features --features sign-ed25519-pure
+        env:
+          CC: "false"
+          CC_x86_64_unknown_linux_musl: "false"
+      - run: cargo build --target x86_64-unknown-linux-musl --no-default-features --features sign-ed25519-pure,std,hash-sha2
+        env:
+          CC: "false"
+          CC_x86_64_unknown_linux_musl: "false"
+      # The vectors, run as a static musl binary.
+      - run: >-
+          cargo test --target x86_64-unknown-linux-musl --no-default-features
+          --features sign-ed25519-pure,std,hash-sha2,zeroize
+          --test sign --test verify --test otp_webauthn --test wipe_on_free
 
   miri:
     name: Miri (subset)

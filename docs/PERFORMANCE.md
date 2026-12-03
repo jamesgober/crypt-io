@@ -473,6 +473,24 @@ default policy accepts) took 0.8 to 0.9 s on the busy machine, about 10
 to 40 times the default parameters in the same run. 1.5.0's default
 ceiling allowed 64 times that much work.
 
+### 1.8.0: pure-Rust Ed25519
+
+`sign-ed25519-pure` against `sign-ed25519` (AWS-LC), the same public
+API: release build, 20,000 operations per round, three rounds, 64-byte
+messages, one key. Rounds agreed within 10%.
+
+| Platform | Backend | Sign | Check |
+|---|---|---:|---:|
+| Linux x86-64 (WSL2) | AWS-LC | 4.4 – 4.8 µs | 19.5 – 20.4 µs |
+| Linux x86-64 (WSL2) | pure Rust | 10.0 – 10.5 µs | 21.1 – 21.5 µs |
+| Windows 11 (MSVC) | AWS-LC | 26.9 – 29.1 µs | 92.0 – 96.4 µs |
+| Windows 11 (MSVC) | pure Rust | 10.2 – 10.3 µs | 20.9 – 21.1 µs |
+
+On Linux, AWS-LC signs about twice as fast (its assembly); checks cost
+about the same. On Windows the MSVC build of AWS-LC has no fast
+Ed25519 assembly, so the pure-Rust backend is about 2.7 times faster
+to sign and 4.5 times faster to check there.
+
 ### 1.7.0: pure-Rust OTP and the constant-time compare
 
 Same A/B method (1.6.0 and 1.7.0 in one binary, alternating, median of

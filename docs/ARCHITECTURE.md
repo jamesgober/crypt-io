@@ -41,11 +41,13 @@ crypt-io/
 │   │   ├── hkdf_impl.rs  ← HKDF-SHA256 / HKDF-SHA512
 │   │   ├── pbkdf2_impl.rs← PBKDF2-HMAC-SHA256 on raw SHA-256 states (1.3.0)
 │   │   └── argon2_impl.rs← Argon2id + Argon2Params + Argon2Policy + PHC check
-│   ├── sign/             ← Signatures over AWS-LC (1.3.0, opt-in)
+│   ├── sign/             ← Signatures over AWS-LC (1.3.0, opt-in); pure-Rust Ed25519 (1.8.0)
 │   │   ├── mod.rs        ← Module docs, re-exports, backend error mapping
 │   │   ├── cose.rs       ← COSE_Key CBOR parser + CosePublicKey (1.5.0)
 │   │   ├── p256.rs       ← EcdsaP256PublicKey, verify only (1.5.0)
-│   │   ├── ed25519.rs    ← Ed25519SigningKey, Ed25519PublicKey (1.4.0)
+│   │   ├── ed25519.rs    ← Ed25519SigningKey, Ed25519PublicKey (1.4.0); picks the backend
+│   │   ├── ed25519/aws.rs  ← Ed25519 on AWS-LC (`sign-ed25519`)
+│   │   ├── ed25519/pure.rs ← Ed25519 on ed25519-dalek + own PKCS#8 reader (1.8.0)
 │   │   └── rsa.rs        ← RsaSigningKey, RsaPublicKey (1.4.0); PKCS#1 v1.5, SHA-256
 │   └── stream/           ← Chunked AEAD with STREAM construction
 │       ├── mod.rs        ← Re-exports, public constants
@@ -160,6 +162,19 @@ exact modulus size at parse time and enforces its range there. The module
 needs `std` and a C toolchain (AWS-LC), which is why it is behind
 features that neither the default set nor `preset-all` enables.
 
+Ed25519 has two backends behind the same types (1.8.0):
+`ed25519/aws.rs` and `ed25519/pure.rs`, each with the same small
+`SigningKey` / `PublicKey` surface; `ed25519.rs` picks one at compile
+time (AWS-LC if `sign-ed25519` is on, otherwise pure). The pure backend
+copies AWS-LC's behaviour rather than `ed25519-dalek`'s defaults: a
+public key is decoded lazily and a non-canonical encoding fails every
+check, and PKCS#8 is read by crypt-io's own strict DER reader (the
+rules AWS-LC applies: v1, or v2 with an optional matching public key,
+attributes skipped, bytes after the document ignored). With both
+features on, unit tests in `ed25519.rs` run the two backends against
+each other on keys, signatures, odd keys, malformed signatures and
+PKCS#8 documents.
+
 ### `stream/` — chunked AEAD for data that doesn't fit in memory
 
 Implements the [STREAM
@@ -268,6 +283,7 @@ Every dependency is a deliberate choice. The full list:
 | `mod-rand` *(with `std`)* | Portfolio CSPRNG (Tier 3 = OS-backed). |
 | `getrandom` *(opt)* | OS CSPRNG for `no_std` builds, or in place of `mod-rand`. |
 | `aws-lc-rs` *(opt, `sign-*`, `aead-aws-lc`)* | Signatures and (1.6.0, `aead-aws-lc`) the faster AEAD engine (AWS-LC, the backend tls-net uses). Default features off; `aws-lc-sys` on, plus `ring-io` (pure Rust, `untrusted`) for `sign-rsa` so the modulus size is exact. Rust 1.71. Needs a C compiler, and NASM or `prebuilt-nasm` on Windows x86-64. |
+| `ed25519-dalek` *(opt, `sign-ed25519-pure`)* | Ed25519 in pure Rust (1.8.0), over `curve25519-dalek`. Default features off; `fast` (precomputed tables) and `zeroize` (key wiped on drop) on. No C, no `std`; Rust 1.85. Its `pkcs8` feature is not used. |
 | `zeroize` *(opt)* | Volatile writes for `wipe` / `wipe_vec`; wiping of the stream types' key copy and buffer, the BLAKE3 keyed MAC state and `_into` failure buffers; enables upstream `zeroize` in `aes`, `aes-gcm`, `sha2`, `argon2`, `blake3` (default on). |
 
 All RustCrypto and BLAKE3 dependencies have their default

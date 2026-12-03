@@ -119,7 +119,7 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-crypt-io = "1.7"
+crypt-io = "1.8"
 ```
 
 ### Install via terminal
@@ -161,6 +161,7 @@ surface. Defaults give the full toolkit.
 | `kdf-pbkdf2` |  | 1.3.0. [`kdf::pbkdf2_hmac_sha256`](#kdfpbkdf2_hmac_sha256) (SCRAM-SHA-256, RFC 8018). Pure Rust, `no_std`. |
 | `kdf-all` |  | HKDF, Argon2id and (1.3.0) PBKDF2. |
 | `sign-ed25519` |  | 1.3.0. [`sign::Ed25519SigningKey`](#ed25519signingkey); 1.4.0 [`sign::Ed25519PublicKey`](#ed25519publickey). Pulls AWS-LC (C + assembly) and `std`; see [`sign` module](#sign-module) for the build cost. |
+| `sign-ed25519-pure` |  | 1.8.0. The same [`sign::Ed25519SigningKey`](#ed25519signingkey) and [`sign::Ed25519PublicKey`](#ed25519publickey) in pure Rust (`ed25519-dalek`): no C compiler (static musl builds), no `std`, same answers as `sign-ed25519`. If both are on, AWS-LC is used. |
 | `sign-rsa` |  | 1.3.0. [`sign::RsaSigningKey`](#rsasigningkey) (PKCS#1 v1.5, SHA-256, 2048 to 8192 bits); 1.4.0 [`sign::RsaPublicKey`](#rsapublickey). Same cost as `sign-ed25519`. |
 | `sign-p256` |  | 1.5.0. [`sign::EcdsaP256PublicKey`](#ecdsap256publickey) (verify only) and the `ES256` case of [`sign::CosePublicKey`](#cosepublickey). Same cost as `sign-ed25519`. |
 | `sign-all` |  | 1.3.0. Every signature feature (`sign-ed25519`, `sign-rsa`, and since 1.5.0 `sign-p256`). |
@@ -2048,8 +2049,9 @@ RFC 6238 appendix B; `totp_check` is fuzzed
 
 ### `sign` module
 
-Digital signatures behind the `sign-ed25519` and `sign-rsa` features
-(off by default): signing since 1.3.0, checking since 1.4.0.
+Digital signatures behind the `sign-ed25519` (or `sign-ed25519-pure`),
+`sign-rsa` and `sign-p256` features (off by default): signing since
+1.3.0, checking since 1.4.0.
 
 | Algorithm | Sign | Check | Signature | Used by |
 |---|---|---|---|---|
@@ -2063,9 +2065,17 @@ bad key from a bad signature (DKIM reports `permerror` and `fail`).
 
 **Backend.** AWS-LC through `aws-lc-rs` (the backend tls-net uses),
 behind crypt-io's own types so it can be swapped later without an API
-change.
+change. Ed25519 also has a pure-Rust backend (1.8.0, feature
+`sign-ed25519-pure`, over `ed25519-dalek`) that needs no C compiler and
+no `std`, for static musl binaries and embedded targets. It gives the
+same answer as AWS-LC for every input: the same keys and PKCS#8
+documents accepted and refused, the same signatures, the same checks
+and errors; the tests run the two against each other. On Linux x86-64
+it signs in about 10 µs (AWS-LC 4.5 µs) and checks in about 21 µs
+(AWS-LC 20 µs). With both Ed25519 features on, AWS-LC is used.
 
-**Build cost.** AWS-LC is C and assembly:
+**Build cost.** AWS-LC (every `sign-*` feature except
+`sign-ed25519-pure`) is C and assembly:
 
 - a C compiler on every platform;
 - on Windows x86-64, NASM on the `PATH`, or the `prebuilt-nasm`
@@ -2078,7 +2088,9 @@ change.
 1.85 MSRV. The default build and `preset-all` do not include them.
 
 **Key handling.** Private keys stay inside AWS-LC, which cleanses
-every allocation when it frees it; crypt-io keeps no copy. The bytes
+every allocation when it frees it; crypt-io keeps no copy. With
+`sign-ed25519-pure`, the seed and the expanded key are wiped when the
+key is dropped. Signing is constant time on both backends. The bytes
 you parse from (PKCS#8, PKCS#1, a seed) remain in your buffer: wipe
 them with [`wipe`](#wipe--wipe_vec) once the key is built. `Debug`
 prints the public key (Ed25519) or the modulus size (RSA), never
@@ -2092,8 +2104,8 @@ other curves.
 #### `Ed25519SigningKey`
 
 ```rust
-#[cfg(feature = "sign-ed25519")]
-pub struct Ed25519SigningKey { /* AWS-LC key */ }
+#[cfg(any(feature = "sign-ed25519", feature = "sign-ed25519-pure"))]
+pub struct Ed25519SigningKey { /* AWS-LC or ed25519-dalek key */ }
 
 impl Ed25519SigningKey {
     pub fn from_pkcs8_der(der: &[u8]) -> Result<Self>;   // PKCS#8 v1 or v2
@@ -2111,9 +2123,9 @@ pub const ED25519_SEED_LEN: usize = 32;
 Pure Ed25519: signatures are deterministic. A PKCS#8 v2 document that
 carries a public key must match the private key, or parsing fails
 with `Error::Sign`. `from_seed` cannot tell a seed from a public key
-(both 32 bytes); prefer `from_pkcs8_der`. `sign` panics only if
-AWS-LC fails internally (the `aws-lc-rs` contract), which does not
-happen for a valid key.
+(both 32 bytes); prefer `from_pkcs8_der`. On AWS-LC, `sign` panics
+only if AWS-LC fails internally (the `aws-lc-rs` contract), which does
+not happen for a valid key; the pure-Rust backend cannot fail.
 
 For DKIM `ed25519-sha256`, sign the 32-byte SHA-256 of the
 canonicalized header data, and publish `public_key()` in base64 as
@@ -2182,7 +2194,7 @@ assert_eq!(signature.len() * 8, key.modulus_bits() as usize);
 #### `Ed25519PublicKey`
 
 ```rust
-#[cfg(feature = "sign-ed25519")]
+#[cfg(any(feature = "sign-ed25519", feature = "sign-ed25519-pure"))]
 #[derive(Clone)]
 pub struct Ed25519PublicKey { /* parsed key */ }
 
@@ -2199,7 +2211,9 @@ one key (a JWT verifier, a DKIM key cache) costs only the verification.
 `check` returns `Err(AuthenticationFailed)` for a wrong, altered or
 truncated signature, a different message, or a signature that is not
 64 bytes. Non-canonical signatures (`S` not reduced, RFC 8032 section
-5.1.7) are rejected. Keys of small or mixed order are accepted, as
+5.1.7) are rejected. `from_bytes` takes any 32 bytes; a key that is
+not a point, or not in its canonical encoding, fails every check.
+Keys of small or mixed order are accepted, as
 RFC 8032 allows (Wycheproof marks those cases "acceptable"); a
 signature under such a key proves little, but it cannot be forged for
 any other key.
@@ -2303,11 +2317,11 @@ files (`tests/otp_webauthn.rs`).
 #### `CosePublicKey`
 
 ```rust
-#[cfg(any(feature = "sign-p256", feature = "sign-ed25519", feature = "sign-rsa"))]
+#[cfg(any(feature = "sign-p256", feature = "sign-ed25519", feature = "sign-ed25519-pure", feature = "sign-rsa"))]
 #[non_exhaustive]
 pub enum CosePublicKey {
     EcdsaP256(EcdsaP256PublicKey),   // sign-p256,   COSE alg -7   (ES256)
-    Ed25519(Ed25519PublicKey),       // sign-ed25519, COSE alg -8  (EdDSA)
+    Ed25519(Ed25519PublicKey),       // sign-ed25519(-pure), COSE alg -8 (EdDSA)
     Rsa(RsaPublicKey),               // sign-rsa,    COSE alg -257 (RS256)
 }
 

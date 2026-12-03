@@ -10,7 +10,11 @@
 //! `tests/data/sign_vectors.rs` is generated from the published files by
 //! `tests/data/gen_sign_vectors.py`.
 
-#![cfg(any(feature = "sign-ed25519", feature = "sign-rsa"))]
+#![cfg(any(
+    feature = "sign-ed25519",
+    feature = "sign-ed25519-pure",
+    feature = "sign-rsa"
+))]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 #[path = "data/sign_vectors.rs"]
@@ -20,12 +24,11 @@ fn h(s: &str) -> Vec<u8> {
     hex::decode(s).expect("valid hex")
 }
 
-#[cfg(feature = "sign-ed25519")]
+#[cfg(any(feature = "sign-ed25519", feature = "sign-ed25519-pure"))]
 mod ed25519 {
     use super::{h, vectors};
-    use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
     use crypt_io::Error;
-    use crypt_io::sign::Ed25519SigningKey;
+    use crypt_io::sign::{Ed25519PublicKey, Ed25519SigningKey};
 
     fn seed(s: &str) -> [u8; 32] {
         h(s).try_into().unwrap()
@@ -104,11 +107,14 @@ mod ed25519 {
     #[test]
     fn signatures_verify_and_tampering_is_detected() {
         let key = Ed25519SigningKey::from_seed(&[9u8; 32]).unwrap();
-        let public = UnparsedPublicKey::new(&ED25519, key.public_key());
+        let public = Ed25519PublicKey::from_bytes(&key.public_key()).unwrap();
         let mut sig = key.sign(b"payload");
-        public.verify(b"payload", &sig).unwrap();
+        public.check(b"payload", &sig).unwrap();
         sig[10] ^= 1;
-        assert!(public.verify(b"payload", &sig).is_err());
+        assert_eq!(
+            public.check(b"payload", &sig),
+            Err(Error::AuthenticationFailed)
+        );
     }
 
     #[test]

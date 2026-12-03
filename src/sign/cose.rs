@@ -51,7 +51,7 @@ pub const COSE_ALG_RS256: i64 = -257;
 /// checks for every message, are refused here (1.6.0).
 ///
 /// New in 1.5.0. Requires at least one of `sign-p256`, `sign-ed25519`,
-/// `sign-rsa`.
+/// `sign-ed25519-pure` (1.8.0), `sign-rsa`.
 #[derive(Clone)]
 #[non_exhaustive]
 pub enum CosePublicKey {
@@ -59,7 +59,7 @@ pub enum CosePublicKey {
     #[cfg(feature = "sign-p256")]
     EcdsaP256(super::EcdsaP256PublicKey),
     /// `EdDSA` with Ed25519.
-    #[cfg(feature = "sign-ed25519")]
+    #[cfg(any(feature = "sign-ed25519", feature = "sign-ed25519-pure"))]
     Ed25519(super::Ed25519PublicKey),
     /// `RS256`, 2048 to 8192 bits.
     #[cfg(feature = "sign-rsa")]
@@ -133,7 +133,7 @@ impl CosePublicKey {
         match self {
             #[cfg(feature = "sign-p256")]
             Self::EcdsaP256(_) => COSE_ALG_ES256,
-            #[cfg(feature = "sign-ed25519")]
+            #[cfg(any(feature = "sign-ed25519", feature = "sign-ed25519-pure"))]
             Self::Ed25519(_) => COSE_ALG_EDDSA,
             #[cfg(feature = "sign-rsa")]
             Self::Rsa(_) => COSE_ALG_RS256,
@@ -153,7 +153,7 @@ impl CosePublicKey {
         match self {
             #[cfg(feature = "sign-p256")]
             Self::EcdsaP256(k) => k.check_sha256(message, signature),
-            #[cfg(feature = "sign-ed25519")]
+            #[cfg(any(feature = "sign-ed25519", feature = "sign-ed25519-pure"))]
             Self::Ed25519(k) => k.check(message, signature),
             #[cfg(feature = "sign-rsa")]
             Self::Rsa(k) => k.check_pkcs1v15_sha256(message, signature),
@@ -166,7 +166,7 @@ impl fmt::Debug for CosePublicKey {
         match self {
             #[cfg(feature = "sign-p256")]
             Self::EcdsaP256(k) => f.debug_tuple("EcdsaP256").field(k).finish(),
-            #[cfg(feature = "sign-ed25519")]
+            #[cfg(any(feature = "sign-ed25519", feature = "sign-ed25519-pure"))]
             Self::Ed25519(k) => f.debug_tuple("Ed25519").field(k).finish(),
             #[cfg(feature = "sign-rsa")]
             Self::Rsa(k) => f.debug_tuple("Rsa").field(k).finish(),
@@ -183,7 +183,7 @@ fn es256(_: [u8; 32], _: [u8; 32]) -> Result<CosePublicKey> {
     Err(Error::AlgorithmNotEnabled("ES256 (feature sign-p256)"))
 }
 
-#[cfg(feature = "sign-ed25519")]
+#[cfg(any(feature = "sign-ed25519", feature = "sign-ed25519-pure"))]
 fn eddsa(x: [u8; 32]) -> Result<CosePublicKey> {
     // A small-order key lets one signature check for every message; no
     // authenticator produces one (1.6.0).
@@ -192,9 +192,11 @@ fn eddsa(x: [u8; 32]) -> Result<CosePublicKey> {
     }
     super::Ed25519PublicKey::from_bytes(&x).map(CosePublicKey::Ed25519)
 }
-#[cfg(not(feature = "sign-ed25519"))]
+#[cfg(not(any(feature = "sign-ed25519", feature = "sign-ed25519-pure")))]
 fn eddsa(_: [u8; 32]) -> Result<CosePublicKey> {
-    Err(Error::AlgorithmNotEnabled("EdDSA (feature sign-ed25519)"))
+    Err(Error::AlgorithmNotEnabled(
+        "EdDSA (feature sign-ed25519 or sign-ed25519-pure)",
+    ))
 }
 
 #[cfg(feature = "sign-rsa")]
@@ -405,6 +407,7 @@ fn parse_cose_key(bytes: &[u8]) -> Result<CoseKey<'_>> {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+    use alloc::vec;
 
     #[test]
     fn reads_labels_ints_and_bytes() {
