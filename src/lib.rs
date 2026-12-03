@@ -40,6 +40,8 @@
 //!   and WebAuthn COSE keys (1.5.0), behind the `sign-ed25519` / `sign-rsa` /
 //!   `sign-p256` features. They
 //!   use AWS-LC, so they need a C compiler; the default build stays pure Rust.
+//!   `sign-ed25519-pure` (1.8.0) is Ed25519 in pure Rust, with no C compiler
+//!   (static musl builds) and no `std`.
 //! - **One-time passwords**: HOTP and TOTP with the HMAC-SHA1 authenticator
 //!   apps use, in the `otp` module (feature `otp`, 1.5.0; pure Rust since
 //!   1.7.0). HMAC-SHA1 is legacy and lives only there.
@@ -160,7 +162,12 @@ pub mod kdf;
 #[cfg(feature = "stream")]
 pub mod stream;
 
-#[cfg(any(feature = "sign-ed25519", feature = "sign-rsa", feature = "sign-p256"))]
+#[cfg(any(
+    feature = "sign-ed25519",
+    feature = "sign-ed25519-pure",
+    feature = "sign-rsa",
+    feature = "sign-p256"
+))]
 pub mod sign;
 
 #[cfg(feature = "otp")]

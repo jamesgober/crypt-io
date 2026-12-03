@@ -247,6 +247,18 @@ for limits that protect against hostile input. No wire format changed.
 - `Tag` equality, the HMAC checks and the OTP checks share a faster
   constant-time compare (about 15 times faster for a 16-byte tag).
 
+### Added in 1.8.0 (covered by the same promise)
+
+- Feature `sign-ed25519-pure`: the existing `sign::Ed25519SigningKey`,
+  `sign::Ed25519PublicKey` and Ed25519 COSE keys in pure Rust. No new
+  types or functions. Both backends give the same answer for every
+  input (keys, PKCS#8 documents, signatures, checks, errors); a
+  difference between them is a bug. With `sign-ed25519` also on,
+  AWS-LC is used.
+- `Ed25519PublicKey::from_bytes` is documented as it behaves on both
+  backends: it takes any 32 bytes, and a key that is not a point or not
+  canonically encoded fails every check.
+
 ### Deprecated in 1.1.0 (kept for all of 1.x)
 
 - `mac::hmac_sha256_verify`, `mac::hmac_sha512_verify`,

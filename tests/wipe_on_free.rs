@@ -102,6 +102,30 @@ fn secrets_do_not_survive_in_freed_memory() {
         );
     }
 
+    // The Ed25519 seed is wiped when the signing key is dropped, from a
+    // raw seed and from PKCS#8 (1.8.0). On AWS-LC the key lives in
+    // AWS-LC's own allocations, which it cleanses itself.
+    #[cfg(any(feature = "sign-ed25519", feature = "sign-ed25519-pure"))]
+    {
+        use crypt_io::sign::Ed25519SigningKey;
+        let seed = *b"crypt-io ed25519 seed marker 01!";
+        set_marker(&seed);
+        let mut der = hex::decode("302e020100300506032b657004220420").unwrap();
+        der.extend_from_slice(&seed);
+        let pkcs8 = Box::new(Ed25519SigningKey::from_pkcs8_der(&der).unwrap());
+        crypt_io::wipe_vec(&mut der);
+        assert_eq!(
+            freed_with_marker(|| {
+                let key = Box::new(Ed25519SigningKey::from_seed(&seed).unwrap());
+                assert_eq!(key.sign(b"m"), pkcs8.sign(b"m"));
+                drop(key);
+                drop(pkcs8);
+            }),
+            0,
+            "Ed25519 seed left in freed memory"
+        );
+    }
+
     #[cfg(all(feature = "stream", feature = "aead-chacha20"))]
     {
         use crypt_io::{Algorithm, stream};

@@ -1,9 +1,9 @@
 //! Digital signatures: signing (1.3.0), checking (1.4.0), ECDSA P-256
-//! and WebAuthn COSE keys (1.5.0).
+//! and WebAuthn COSE keys (1.5.0), pure-Rust Ed25519 (1.8.0).
 //!
 //! | Algorithm | Sign | Check | Signature | Feature |
 //! |---|---|---|---|---|
-//! | Ed25519 ([RFC 8032]) | `Ed25519SigningKey` | `Ed25519PublicKey` | 64 bytes | `sign-ed25519` |
+//! | Ed25519 ([RFC 8032]) | `Ed25519SigningKey` | `Ed25519PublicKey` | 64 bytes | `sign-ed25519` or `sign-ed25519-pure` |
 //! | RSA PKCS#1 v1.5 with SHA-256 ([RFC 8017]) | `RsaSigningKey` (2048 to 8192 bits) | `RsaPublicKey` (2048 to 8192 bits; 1024 with `from_der_allow_1024`) | modulus size | `sign-rsa` |
 //! | ECDSA P-256 with SHA-256 | (verify only) | `EcdsaP256PublicKey` | DER, or 64-byte `r \|\| s` | `sign-p256` |
 //!
@@ -21,10 +21,11 @@
 //!
 //! # Backend and build cost
 //!
-//! The math comes from AWS-LC through `aws-lc-rs`, the same backend
-//! tls-net uses; crypt-io's types sit in front of it so the backend can
-//! be swapped without an API change. AWS-LC is C and assembly, so these
-//! features are off by default and need:
+//! `sign-ed25519`, `sign-rsa` and `sign-p256` use AWS-LC through
+//! `aws-lc-rs`, the same backend tls-net uses; crypt-io's types sit in
+//! front of it so the backend can be swapped without an API change.
+//! AWS-LC is C and assembly, so these features are off by default and
+//! need:
 //!
 //! - a C compiler on every platform;
 //! - on Windows x86-64, NASM on the `PATH`, or the `prebuilt-nasm`
@@ -36,11 +37,22 @@
 //! later builds reuse it. The default build is unaffected and stays
 //! pure Rust.
 //!
+//! `sign-ed25519-pure` (1.8.0) gives the same Ed25519 types in pure Rust
+//! (over `ed25519-dalek`): no C compiler, so it builds for static musl
+//! targets, and no `std`. Every input gets the same answer as on AWS-LC:
+//! the same keys and documents accepted, the same signatures, the same
+//! checks and errors. On Linux x86-64 it signs in about 10 µs (AWS-LC
+//! 4.5 µs) and checks in about 21 µs (AWS-LC 20 µs). If both Ed25519
+//! features are on, AWS-LC is used.
+//!
 //! # Key handling
 //!
 //! - Private keys live inside AWS-LC, which overwrites (cleanses) every
 //!   allocation when it frees it, so dropping a signing key wipes it.
 //!   crypt-io keeps no copy of its own.
+//! - With `sign-ed25519-pure`, the seed and the expanded key are wiped
+//!   when the key is dropped (`zeroize`, always on for this backend).
+//!   Signing is constant time on both backends.
 //! - The bytes you parse a key from (PKCS#8, PKCS#1, a seed) stay in
 //!   your buffer; wipe it with [`crate::wipe`] once the key is built.
 //! - `Debug` never prints private key material.
@@ -49,7 +61,7 @@
 //! # Example
 //!
 //! ```
-//! # #[cfg(feature = "sign-ed25519")] {
+//! # #[cfg(any(feature = "sign-ed25519", feature = "sign-ed25519-pure"))] {
 //! use crypt_io::sign::Ed25519SigningKey;
 //!
 //! let seed = [0x42u8; 32];   // in practice: from a PKCS#8 file or a KMS
@@ -69,7 +81,7 @@
 //! [RFC 8017]: https://datatracker.ietf.org/doc/html/rfc8017
 
 mod cose;
-#[cfg(feature = "sign-ed25519")]
+#[cfg(any(feature = "sign-ed25519", feature = "sign-ed25519-pure"))]
 mod ed25519;
 #[cfg(feature = "sign-p256")]
 mod p256;
@@ -80,7 +92,7 @@ pub use self::cose::{COSE_ALG_EDDSA, COSE_ALG_ES256, COSE_ALG_RS256, CosePublicK
 #[cfg(feature = "sign-p256")]
 pub use self::p256::{EcdsaP256PublicKey, P256_FIXED_SIGNATURE_LEN, P256_SEC1_UNCOMPRESSED_LEN};
 
-#[cfg(feature = "sign-ed25519")]
+#[cfg(any(feature = "sign-ed25519", feature = "sign-ed25519-pure"))]
 pub use self::ed25519::{
     ED25519_PUBLIC_KEY_LEN, ED25519_SEED_LEN, ED25519_SIGNATURE_LEN, Ed25519PublicKey,
     Ed25519SigningKey,
@@ -93,6 +105,7 @@ pub use self::rsa::{
 
 /// Map an `aws-lc-rs` key rejection to crypt-io's error, without
 /// exposing the backend's type.
+#[cfg(any(feature = "sign-ed25519", feature = "sign-rsa", feature = "sign-p256"))]
 fn key_rejected(e: aws_lc_rs::error::KeyRejected) -> crate::Error {
     crate::Error::Sign(match e.description_() {
         "TooSmall" => "key rejected: RSA modulus smaller than 2048 bits",

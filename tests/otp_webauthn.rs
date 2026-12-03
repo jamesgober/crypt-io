@@ -17,6 +17,7 @@
     feature = "otp",
     feature = "sign-p256",
     feature = "sign-ed25519",
+    feature = "sign-ed25519-pure",
     feature = "sign-rsa"
 ))]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -283,14 +284,19 @@ mod p256 {
     }
 }
 
-#[cfg(any(feature = "sign-p256", feature = "sign-ed25519", feature = "sign-rsa"))]
+#[cfg(any(
+    feature = "sign-p256",
+    feature = "sign-ed25519",
+    feature = "sign-ed25519-pure",
+    feature = "sign-rsa"
+))]
 mod webauthn {
     use super::{Error, h, vectors};
     use crypt_io::sign::CosePublicKey;
 
     fn enabled(alg: i64) -> bool {
         (alg == -7 && cfg!(feature = "sign-p256"))
-            || (alg == -8 && cfg!(feature = "sign-ed25519"))
+            || (alg == -8 && cfg!(any(feature = "sign-ed25519", feature = "sign-ed25519-pure")))
             || (alg == -257 && cfg!(feature = "sign-rsa"))
     }
 
@@ -379,7 +385,7 @@ mod webauthn {
     /// A small-order Ed25519 key makes one signature check for many
     /// messages. The passkey path refuses such keys (1.6.0); the direct
     /// constructor keeps accepting them (documented).
-    #[cfg(feature = "sign-ed25519")]
+    #[cfg(any(feature = "sign-ed25519", feature = "sign-ed25519-pure"))]
     #[test]
     fn small_order_eddsa_cose_keys_are_refused() {
         use crypt_io::sign::Ed25519PublicKey;

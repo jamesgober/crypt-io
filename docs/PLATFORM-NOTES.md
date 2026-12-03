@@ -125,7 +125,9 @@ choice. Switch when you have a reason.
   Linux** with the same CPU: 45 µs against 4.8 µs to sign, 150 µs
   against 23 µs to check (measured, see `PERFORMANCE.md`). AWS-LC's
   fast Ed25519 assembly (s2n-bignum) is not used in the MSVC build.
-  RSA is close on both. Deploy signing-heavy services on Linux.
+  RSA is close on both. Deploy signing-heavy services on Linux, or
+  use `sign-ed25519-pure` (1.8.0) on Windows: about 10 µs to sign and
+  21 µs to check there, the same as on Linux.
 - **No issues with `path` separators** in the file helpers —
   `std::path::Path` handles the conversion.
 - **Line endings:** the repo uses LF throughout (see
@@ -150,6 +152,19 @@ The upstream RustCrypto crates use `cfg(target_arch)` and
 `cfg(target_feature)` to pick the right backend; no consumer-
 side configuration required.
 
+**Static musl binaries with signatures (1.8.0).** The AWS-LC features
+need a C compiler for the target, which a plain
+`x86_64-unknown-linux-musl` setup does not have. For Ed25519 use
+`sign-ed25519-pure` instead; it builds with no C compiler at all (CI
+builds it with `CC=false`):
+
+```bash
+rustup target add x86_64-unknown-linux-musl
+cargo build --target x86_64-unknown-linux-musl --release     --no-default-features --features std,sign-ed25519-pure
+```
+
+RSA and P-256 have no pure-Rust backend in crypt-io.
+
 <hr>
 
 ## `no_std` (1.1.0)
@@ -168,7 +183,8 @@ crypt-io = { version = "1.2", default-features = false, features = [
 
 You need a global allocator (`alloc`). `kdf-pbkdf2` (1.3.0) works
 without `std`; the `sign-*` and `aead-aws-lc` features do not (AWS-LC needs
-`std`, and the features turn it on). `otp` is pure Rust since 1.7.0 but
+`std`, and the features turn it on), except `sign-ed25519-pure` (1.8.0),
+which is pure Rust and does not need `std`. `otp` is pure Rust since 1.7.0 but
 still turns `std` on, as it did before. What works without `std`:
 
 | Works with no extra setup | Needs the `getrandom` feature (fresh randomness) | Needs `std` |
@@ -179,6 +195,7 @@ still turns `std` on, as it did before. What works without `std`:
 | `kdf::hkdf_*`, `kdf::pbkdf2_hmac_sha256` (1.3.0), `kdf::argon2_check*`, `Argon2Params::validate` | `generate_key` (also needs `zeroize`) | |
 | `Tag`, `Error` (implements `core::error::Error`) | | |
 | `wipe`, `wipe_vec` (1.2.0) | | |
+| `sign::Ed25519SigningKey`, `sign::Ed25519PublicKey` with `sign-ed25519-pure` (1.8.0) | | |
 
 Without `std` and without `getrandom`, the functions in the middle
 column are not compiled at all, so a build can never fall back to a

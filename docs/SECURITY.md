@@ -239,6 +239,17 @@ note in `hash` both explicitly forbid `tag == expected` /
   provider. crypt-io uses the regular (non-FIPS) build.
   Private keys never leave AWS-LC memory, which is cleansed on free;
   crypt-io keeps no copy and `Debug` prints no private material.
+- **Pure-Rust Ed25519 (1.8.0, feature `sign-ed25519-pure`)** uses
+  `ed25519-dalek` over `curve25519-dalek` (pure Rust, maintained by
+  the dalek-cryptography project). Signing is constant time; the seed
+  and the expanded key are wiped on drop (`zeroize`, always on for
+  this backend), and a PKCS#8 seed is read in place, never copied.
+  It accepts and refuses exactly what AWS-LC does, and the test suite
+  checks that on both backends side by side: non-canonical `S` is
+  refused, small-order keys are accepted (as RFC 8032 allows), a
+  public key that is not canonically encoded fails every check, and
+  PKCS#8 follows AWS-LC's rules (crypt-io's own strict DER reader,
+  not `ed25519-dalek`'s). With `sign-ed25519` also on, AWS-LC is used.
 - **Checking (1.4.0).** `Ed25519PublicKey::check` and
   `RsaPublicKey::check_pkcs1v15_sha256` return `AuthenticationFailed`
   for any mismatch, so `?` rejects forgeries, and `Error::Sign` for a
