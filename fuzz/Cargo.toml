@@ -130,3 +130,9 @@ name = "p256_pkcs8"
 path = "fuzz_targets/p256_pkcs8.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "stream_random_access"
+path = "fuzz_targets/stream_random_access.rs"
+test = false
+doc = false

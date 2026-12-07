@@ -11,18 +11,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- A timing test for `sign-p256-pure` signing, run in CI in a release
-  build with and without `std`'s precomputed tables. It times signing
-  with `k = d = 1`, and with one fixed key and message, against random
-  ones, and fails if Welch's t-test shows a difference (`|t|` of 10 or
-  more). A control run of a variable-time inversion must fail the same
-  test, so the check is known to work. No library change.
-
 ### Changed
 
 ### Fixed
 
 ### Security
+
+---
+
+## [1.10.0] - 2026-12-07
+
+Random access into encrypted streams, for serving part of an encrypted
+file (an HTTP Range request) without decrypting it from the start. The
+wire format is unchanged and every existing stream can be read this
+way.
+
+### Added
+
+- `stream::ChunkDecryptor`: opens any chunk of a stream by its index,
+  given the key, the header (plus salt) and the stream length.
+  `chunk_range(i)` says where chunk `i` sits; `open_chunk(i, bytes)` and
+  `open_chunk_into` decrypt it. A chunk only opens at its own index, and
+  which chunk is final comes from the stream length, never from the
+  caller, so reordered, repeated, cut or padded streams still fail
+  authentication.
+- `stream::StreamReader` (`std`): `Read + Seek` over the plaintext of a
+  stream in any `Read + Seek` source. It opens the final chunk up front,
+  so the length it reports is authenticated, and then decrypts only the
+  chunks that reads land in.
+- `stream::plaintext_len(header, stream_len)`: the plaintext length of a
+  stream from its header and length, with no key and no decryption.
+- Fuzz target `stream_random_access`: arbitrary bytes through the new
+  types, and real streams damaged by cuts, padding, bit flips, swapped
+  and repeated chunks, checked against the sequential decryptor.
+- A timing test for `sign-p256-pure` signing, run in CI in a release
+  build with and without `std`'s precomputed tables. It times signing
+  with `k = d = 1`, and with one fixed key and message, against random
+  ones, and fails if Welch's t-test shows a difference (`|t|` of 10 or
+  more). A control run of a variable-time inversion must fail the same
+  test, so the check is known to work.
+
+### Security
+
+- `serde_json` 1.0.157 and `rustix` 1.1.6 in the committed lockfile
+  (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0486). Both are
+  only used by tests and tooling, not by the library.
 
 ---
 

@@ -211,6 +211,25 @@ stream::decrypt_file("output.enc", "decrypted.bin", &key)?;
 
 Chunked AEAD with the STREAM construction — works for files of any size, detects tampering / truncation / reordering. `decrypt_file` writes to a temporary file and only renames it into place once the whole stream has been authenticated. For in-memory streaming (network sockets, buffered I/O), use `StreamEncryptor` / `StreamDecryptor` directly; their `update` output is not end-authenticated until `finalize` returns `Ok`.
 
+### Read part of an encrypted file (1.10.0)
+
+```rust,no_run
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use crypt_io::stream::StreamReader;
+
+let key = [0u8; 32];
+let mut reader = StreamReader::new(&key, File::open("output.enc")?)?;
+let total = reader.plaintext_len();          // checked against the final chunk
+
+reader.seek(SeekFrom::Start(1_000_000))?;    // e.g. Range: bytes=1000000-1000099
+let mut part = [0u8; 100];
+reader.read_exact(&mut part)?;
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`StreamReader` decrypts only the chunks a read lands in, so serving a byte range costs one or two chunks, not the whole file. It works on any stream, with the same guarantees: a chunk only opens at its own position, and a file that was cut short or padded fails when the reader is opened. `ChunkDecryptor` does the same one chunk at a time without `std`, and `stream::plaintext_len` gives the plaintext length from the file length alone.
+
 ### Wiping secrets
 
 ```rust
@@ -392,7 +411,7 @@ Reproduce: `cargo bench --all-features` (numbers vary by hardware — see PERFOR
 - [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) — measured throughput, contract-check matrix, parameter-choice guidance.
 - [`docs/FILE_FORMAT.md`](docs/FILE_FORMAT.md) — stream (v1, v2) and sealed wire format specs, with test vectors.
 - [`CHANGELOG.md`](CHANGELOG.md) — per-version Added / Changed / Security entries.
-- [`docs/release/`](docs/release) — per-release notes (`v0.2.0.md`, `v0.3.0.md`, …, `v1.9.0.md`).
+- [`docs/release/`](docs/release) — per-release notes (`v0.2.0.md`, `v0.3.0.md`, …, `v1.10.0.md`).
 
 <hr>
 

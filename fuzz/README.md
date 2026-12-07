@@ -18,6 +18,7 @@ infinite loop, and never produces an unrecoverable failure.
 | `hkdf` | `kdf::hkdf_sha256` / `hkdf_sha512` | Panic at boundary lengths, non-determinism |
 | `argon2_parse` | `kdf::argon2_verify` PHC parser + `argon2_hash_with_params` | Panic on malformed PHC, parameter rejection |
 | `stream_decrypt` | `StreamDecryptor` + round-trip | Frame-parse panic, chunk-boundary buffering bug |
+| `stream_random_access` | `ChunkDecryptor`, `StreamReader`, `plaintext_len` on hostile bytes and on damaged real streams, against `StreamDecryptor` | A chunk opening at the wrong index, a cut or padded stream reading as whole, the two readers disagreeing |
 | `audit_into_diff` | `decrypt` vs `decrypt_into`, single-shot tamper, stream `update` vs `update_into` | `_into` output left behind on error, a modified ciphertext or stream that decrypts, split-point divergence |
 | `cose_key` | `CosePublicKey::from_cose_key` + `check` | Panic on a hostile WebAuthn credential key |
 | `otp_check` | HOTP / TOTP checks against AWS-LC's HMAC | Wrong code accepted, panic at window edges |
