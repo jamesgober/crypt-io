@@ -462,7 +462,7 @@ Coverage as of 1.7.0 (`cargo test --all-features`, stable):
 | Integration tests | 129 | Streaming, `_into` APIs, sealed format, signatures, OTP, WebAuthn, regressions, wiping and allocation bounds |
 | Doctests | 56 | Public items with runnable examples |
 | Timing tests | 3 | P-256 signing, fixed against random keys and nonces (dudect-style, release build, run in CI), and a control that must catch a variable-time inversion |
-| `cargo-fuzz` targets | 11 | AEAD encrypt / decrypt, stream decrypt, hashes, MACs, HKDF, Argon2 PHC parsing, COSE keys, OTP checks, `_into` differential |
+| `cargo-fuzz` targets | 12 | AEAD encrypt / decrypt, stream decrypt and random access, hashes, MACs, HKDF, Argon2 PHC parsing, COSE keys, OTP checks, `_into` differential |
 | Known-answer and conformance vectors | | RFC 8439, NIST GCM, FIPS 180-4, RFC 4231, RFC 5869, BLAKE3 official, RFC 8018 / 7677 (PBKDF2), RFC 8032, NIST CAVP (RSA SigVer15, P-256), Wycheproof (Ed25519, RSA PKCS#1 v1.5, P-256 DER and P1363), RFC 4226 / 6238 (SHA-1, SHA-256, SHA-512 rows), RFC 2202, WebAuthn Level 3, frozen stream-format vectors |
 
 Each release also runs a short fuzz pass over the targets it touched

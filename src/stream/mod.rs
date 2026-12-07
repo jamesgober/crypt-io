@@ -30,6 +30,19 @@
     doc = " - `encrypt_file` / `decrypt_file` *(requires `std`)* — the"
 )]
 //!   common "encrypt this file into that file" workflow.
+//! - [`ChunkDecryptor`] — open any one chunk by its index, for random
+//!   access; [`plaintext_len`] gives the plaintext length from the
+//!   stream length without decrypting.
+#![cfg_attr(
+    feature = "std",
+    doc = " - [`StreamReader`] *(requires `std`)* — `Read + Seek` over the"
+)]
+#![cfg_attr(
+    not(feature = "std"),
+    doc = " - `StreamReader` *(requires `std`)* — `Read + Seek` over the"
+)]
+//!   plaintext of a stream in any `Read + Seek` source, decrypting
+//!   only the chunks it reads (HTTP Range requests on encrypted files).
 //!
 //! [`StreamDecryptor`] works in any build.
 #![cfg_attr(
@@ -75,6 +88,9 @@
 //!   subkey; tampering shows up as authentication failure on the
 //!   first chunk, or as `InvalidCiphertext` for a malformed header.
 //! - **Wrong key** → authentication failure on the first chunk.
+//! - **Random access** ([`ChunkDecryptor`]) keeps all of the above:
+//!   chunk `i` only opens under counter `i`, and whether it is the
+//!   final chunk comes from the stream length, never from the caller.
 //!
 //! # Limits and caveats
 //!
@@ -133,6 +149,7 @@ mod decryptor;
 #[cfg(any(feature = "std", feature = "getrandom"))]
 mod encryptor;
 pub mod frame;
+mod random;
 
 #[cfg(feature = "std")]
 mod file;
@@ -140,6 +157,9 @@ mod file;
 pub use self::decryptor::StreamDecryptor;
 #[cfg(any(feature = "std", feature = "getrandom"))]
 pub use self::encryptor::StreamEncryptor;
+#[cfg(feature = "std")]
+pub use self::random::StreamReader;
+pub use self::random::{ChunkDecryptor, plaintext_len};
 
 #[cfg(feature = "std")]
 pub use self::file::{decrypt_file, encrypt_file};

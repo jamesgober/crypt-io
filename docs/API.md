@@ -90,6 +90,9 @@
     - [`StreamDecryptor`](#streamdecryptor)
     - [`stream::encrypt_file`](#streamencrypt_file)
     - [`stream::decrypt_file`](#streamdecrypt_file)
+    - [`ChunkDecryptor` (1.10.0)](#chunkdecryptor)
+    - [`StreamReader` (1.10.0)](#streamreader)
+    - [`stream::plaintext_len` (1.10.0)](#streamplaintext_len)
     - [`StreamFormat`](#streamformat)
     - [Stream wire format](#stream-wire-format)
   - [`otp` module (1.5.0)](#otp-module)
@@ -120,7 +123,7 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-crypt-io = "1.9"
+crypt-io = "1.10"
 ```
 
 ### Install via terminal
@@ -169,7 +172,7 @@ surface. Defaults give the full toolkit.
 | `sign-all` |  | 1.3.0. Every signature feature (`sign-ed25519`, `sign-rsa`, and since 1.5.0 `sign-p256`). |
 | `otp` |  | 1.5.0. [`otp`](#otp-module): HOTP, TOTP, legacy HMAC-SHA1. Pure Rust since 1.7.0 (crypt-io's HMAC over `sha1`); 1.5 and 1.6 used AWS-LC. Turns on `std`. |
 | `prebuilt-nasm` |  | 1.3.0. Windows x86-64 without NASM: use the assembled objects shipped with `aws-lc-sys`. Does nothing without a feature that pulls AWS-LC (`sign-*`, `aead-aws-lc`). |
-| `stream` | ✅ | [`StreamEncryptor`](#streamencryptor) / [`StreamDecryptor`](#streamdecryptor) + [`encrypt_file`](#streamencrypt_file) / [`decrypt_file`](#streamdecrypt_file). Pulls both AEAD backends and HKDF-SHA256 (format v2 key schedule). |
+| `stream` | ✅ | [`StreamEncryptor`](#streamencryptor) / [`StreamDecryptor`](#streamdecryptor) + [`encrypt_file`](#streamencrypt_file) / [`decrypt_file`](#streamdecrypt_file), and random access with [`ChunkDecryptor`](#chunkdecryptor) / [`StreamReader`](#streamreader) (1.10.0). Pulls both AEAD backends and HKDF-SHA256 (format v2 key schedule). |
 | `preset-minimal` |  | `std` + `zeroize` + `aead-chacha20`: the 0.2.0 surface. 1.6.0 added `zeroize`; before, this preset turned off volatile wiping. |
 | `preset-all` |  | Every pure-Rust feature (`std`, `zeroize`, all AEAD, hash, MAC and KDF families, `stream`). Not the `sign-*` features, which need a C toolchain. |
 | `metrics`, `logging`, `async-trait` |  | Reserved. They enable nothing; 1.0.1 removed the unused dependencies they used to pull in. |
@@ -1653,6 +1656,9 @@ concept of chunks.
 | [`StreamDecryptor`](#streamdecryptor) | In-memory streaming decrypt |
 | [`encrypt_file`](#streamencrypt_file) | File-to-file encrypt (std-only) |
 | [`decrypt_file`](#streamdecrypt_file) | File-to-file decrypt (std-only) |
+| [`ChunkDecryptor`](#chunkdecryptor) | Open any one chunk by index (1.10.0) |
+| [`StreamReader`](#streamreader) | `Read + Seek` over the plaintext, for byte ranges (std-only, 1.10.0) |
+| [`plaintext_len`](#streamplaintext_len) | Plaintext length from the stream length, no key (1.10.0) |
 
 Wire format documented in [Stream wire format](#stream-wire-format).
 
@@ -1917,6 +1923,130 @@ stream::decrypt_file("input.enc", "output.bin", &key)?;
 # }
 # Ok::<(), crypt_io::Error>(())
 ```
+
+<a href="#top">↑ TOP</a>
+
+#### `ChunkDecryptor`
+
+```rust
+#[cfg(feature = "stream")]
+pub struct ChunkDecryptor { /* internal */ }
+
+impl ChunkDecryptor {
+    pub fn new(key: &[u8], head: &[u8], stream_len: u64) -> Result<Self>;
+    pub fn chunk_count(&self) -> u64;
+    pub fn plaintext_len(&self) -> u64;
+    pub fn chunk_size(&self) -> usize;
+    pub fn algorithm(&self) -> Algorithm;
+    pub fn format(&self) -> StreamFormat;
+    pub fn chunk_range(&self, index: u64) -> Option<Range<u64>>;
+    pub fn open_chunk(&self, index: u64, chunk: &[u8]) -> Result<Vec<u8>>;
+    pub fn open_chunk_into(&self, index: u64, chunk: &[u8], out: &mut Vec<u8>) -> Result<()>;
+}
+```
+
+New in 1.10.0. Opens the chunks of a stream one at a time, in any
+order. `head` is the start of the stream: the 24-byte header, plus the
+32-byte salt for v2 (passing the whole stream is fine). `stream_len` is
+the stream's total length. From those it knows how many chunks there
+are, where each sits (`chunk_range`, counted from the first header
+byte) and which one is final. Plaintext offset `n` is in chunk
+`n / chunk_size()`.
+
+Chunk `i` only opens under counter `i`, and whether it is final comes
+from `stream_len`, never from the caller. Bytes from another position
+or stream fail with `AuthenticationFailed`, and the true final chunk
+can never open as a non-final one. The length itself is only proven
+when the final chunk opens: if it came from an untrusted source, open
+the final chunk before trusting `plaintext_len`.
+
+**Errors:** `new`: `InvalidKey`, `InvalidCiphertext` (bad header, `head`
+shorter than header + salt, or a length no stream can have).
+`open_chunk`: `InvalidInput` (index out of range), `InvalidCiphertext`
+(wrong length for that chunk), `AuthenticationFailed`.
+
+```rust
+# #[cfg(all(feature = "stream", feature = "aead-chacha20", feature = "std"))] {
+use crypt_io::Algorithm;
+use crypt_io::stream::{ChunkDecryptor, StreamEncryptor};
+
+let key = [7u8; 32];
+let (mut enc, header) = StreamEncryptor::new(&key, Algorithm::ChaCha20Poly1305)?;
+let mut wire = header.to_vec();
+wire.extend(enc.update(&[1u8; 200_000])?);
+wire.extend(enc.finalize()?);
+
+let chunks = ChunkDecryptor::new(&key, &wire, wire.len() as u64)?;
+let r = chunks.chunk_range(2).unwrap();
+let third = chunks.open_chunk(2, &wire[r.start as usize..r.end as usize])?;
+assert_eq!(third.len(), 65_536);
+# }
+# Ok::<(), crypt_io::Error>(())
+```
+
+<a href="#top">↑ TOP</a>
+
+#### `StreamReader`
+
+```rust
+#[cfg(all(feature = "stream", feature = "std"))]
+pub struct StreamReader<R> { /* internal */ }
+
+impl<R: Read + Seek> StreamReader<R> {
+    pub fn new(key: &[u8], inner: R) -> Result<Self>;
+    pub fn plaintext_len(&self) -> u64;
+    pub fn chunks(&self) -> &ChunkDecryptor;
+}
+impl<R: Read + Seek> Read for StreamReader<R>;
+impl<R: Read + Seek> Seek for StreamReader<R>;
+```
+
+New in 1.10.0. `Read + Seek` over the plaintext of the stream that
+starts at `inner`'s current position and runs to its end. `new` reads
+the header and salt and opens the final chunk, so a stream that was cut
+short, padded or tampered at the end fails right there, and
+`plaintext_len` is authenticated. Seeking is free; a read decrypts the
+chunk it lands in and keeps it for the next read. The decrypted chunk
+is wiped when it is replaced and on drop.
+
+A chunk that fails to open fails the read that needed it with
+`io::ErrorKind::InvalidData`; other parts of the stream still read.
+Seeking past the end is allowed (reads return 0); seeking before 0 is
+`io::ErrorKind::InvalidInput`.
+
+**Errors (`new`):** `InvalidKey`, `InvalidCiphertext`,
+`AuthenticationFailed` (final chunk), `Io`.
+
+```rust,no_run
+# #[cfg(all(feature = "stream", feature = "std"))] {
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use crypt_io::stream::StreamReader;
+
+let key = [0u8; 32];
+let mut reader = StreamReader::new(&key, File::open("video.enc")?)?;
+reader.seek(SeekFrom::Start(1_000_000))?;
+let mut part = vec![0u8; 4096];
+reader.read_exact(&mut part)?;
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+<a href="#top">↑ TOP</a>
+
+#### `stream::plaintext_len`
+
+```rust
+#[cfg(feature = "stream")]
+pub fn plaintext_len(header: &[u8], stream_len: u64) -> Result<u64>;
+```
+
+New in 1.10.0. The plaintext length of a stream from its 24-byte
+header and its total length, with no key and no decryption. It is only
+as good as `stream_len`: a cut or padded stream reports a different
+length, which shows up as an authentication failure when its final
+chunk is opened. `InvalidCiphertext` for a bad header or a length no
+stream can have.
 
 <a href="#top">↑ TOP</a>
 

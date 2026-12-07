@@ -211,6 +211,27 @@ ends with a **zero-byte final chunk** (just the 16-byte tag). This
 preserves the "final chunk is strictly smaller than
 `chunk_size + 16`" invariant.
 
+### Random access (1.10.0)
+
+Because every non-final chunk is exactly `chunk_size + 16` bytes and the
+final chunk is between 16 and `chunk_size + 15`, the stream length alone
+gives the layout. With `body = stream_len - 24` (v1) or
+`stream_len - 56` (v2) and `frame = chunk_size + 16`:
+
+```text
+  last_len = body mod frame            must be >= 16, else not a stream
+  chunks   = body div frame + 1        at most 2^32
+  chunk i  = body_start + i * frame,   frame bytes; last_len for the last
+  plaintext_len = (chunks - 1) * chunk_size + last_len - 16
+```
+
+`ChunkDecryptor` and `StreamReader` open chunk `i` with counter `i` and
+`last_flag = 1` only for index `chunks - 1`. A stream cut short or padded
+either has a length no stream can have, or its computed final chunk is
+not the real one and fails under the `last_flag = 1` nonce. The real
+final chunk cannot open as non-final: that would need a full frame, and
+its tag only verifies with `last_flag = 1`.
+
 <hr>
 
 ## Worked example: 2,100-byte plaintext, 1 KiB chunks, v2
