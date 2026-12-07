@@ -347,6 +347,24 @@ jobs:
           cargo miri test --no-default-features --features otp,hash-sha2,mac-hmac --lib --
           otp:: ct:: tag::
 
+  timing:
+    name: Timing (P-256 signing)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      # dudect-style: signing with fixed against random keys and nonces,
+      # Welch's t-test, fails at |t| >= 10. A control test must catch a
+      # variable-time inversion. Release build, one test at a time.
+      - name: With precomputed tables (std)
+        run: >-
+          cargo test --release --lib --features sign-p256-pure,std --
+          --ignored --nocapture --test-threads 1 p256_timing
+      - name: Without tables (no_std)
+        run: >-
+          cargo test --release --lib --no-default-features --features sign-p256-pure --
+          --ignored --nocapture --test-threads 1 p256_timing
+
   fuzz-build:
     name: Fuzz targets build
     runs-on: ubuntu-latest

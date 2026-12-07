@@ -279,13 +279,8 @@ impl SigningKey {
         x.zeroize();
         let (r, s) = loop {
             let mut k = nonces.next();
-            // Constant-time inversion and fixed-base multiplication.
-            let mut k_inv = *k.invert();
-            let point = ProjectivePoint::mul_by_generator(&*k).to_affine();
-            let r = reduce(&point.x());
-            let s = k_inv * (z + r * d);
+            let (r, s) = sign_with_nonce(&d, &k, &z);
             k.zeroize();
-            k_inv.zeroize();
             // `r` or `s` of zero: take the next nonce (RFC 6979 3.4).
             if !bool::from(r.is_zero()) && !bool::from(s.is_zero()) {
                 break (r, s);
@@ -297,6 +292,21 @@ impl SigningKey {
         out[32..].copy_from_slice(&s.to_repr());
         out
     }
+}
+
+/// The ECDSA signing equations for one nonce (FIPS 186-5 section
+/// 6.4.1, steps 4 to 9): `r = (k * G).x mod n` and
+/// `s = k^-1 * (z + r * d) mod n`. Either may come out zero; the caller
+/// then takes the next nonce. Constant time in `d` and `k`: the
+/// inversion, the fixed-base multiplication, the affine conversion and
+/// the field arithmetic in `p256` do not branch on their inputs.
+fn sign_with_nonce(d: &Scalar, k: &NonZeroScalar, z: &Scalar) -> (Scalar, Scalar) {
+    let mut k_inv = *k.invert();
+    let point = ProjectivePoint::mul_by_generator(&**k).to_affine();
+    let r = reduce(&point.x());
+    let s = k_inv * (*z + r * d);
+    k_inv.zeroize();
+    (r, s)
 }
 
 fn encode_public(secret: &SecretKey) -> [u8; P256_SEC1_UNCOMPRESSED_LEN] {
@@ -469,4 +479,265 @@ fn read(input: &[u8], tag: u8) -> Result<(&[u8], &[u8])> {
         return Err(INVALID_ENCODING);
     }
     Ok(rest.split_at(len))
+}
+
+/// Timing checks in the style of dudect (Reparaz, Balasch and
+/// Verbauwhede, "Dude, is my code constant time?", 2017).
+///
+/// Each test times one operation on two classes of input, a fixed
+/// extreme value and fresh random values, picked at random for every
+/// run, and applies Welch's t-test to the two sets of timings, uncut
+/// and cut at several percentiles. A `|t|` above 10 means the time
+/// depends on the secret. Run in release, on an otherwise quiet
+/// machine:
+///
+/// ```text
+/// cargo test --release --lib --features sign-p256-pure,std -- --ignored --nocapture p256_timing
+/// ```
+///
+/// `CRYPT_IO_TIMING_RUNS` sets the runs per test (default 200,000).
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::cast_precision_loss,
+    clippy::print_stdout,
+    clippy::float_arithmetic
+)]
+mod p256_timing {
+    extern crate std;
+
+    use std::time::Instant;
+    use std::vec::Vec;
+    use std::{format, println};
+
+    use super::PrimeField as _;
+    use super::{FieldBytes, NonZeroScalar, Scalar, SigningKey, reduce, sign_with_nonce};
+
+    /// Above this `|t|` the timing differs between the classes.
+    const LIMIT: f64 = 10.0;
+    /// Random inputs prepared per class before timing starts.
+    const POOL: usize = 512;
+
+    fn runs() -> usize {
+        std::env::var("CRYPT_IO_TIMING_RUNS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(200_000)
+    }
+
+    /// xorshift64*: test inputs and the class sequence, not secrets.
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 >> 12;
+            self.0 ^= self.0 << 25;
+            self.0 ^= self.0 >> 27;
+            self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
+        }
+
+        fn bytes(&mut self) -> [u8; 32] {
+            let mut out = [0u8; 32];
+            for chunk in out.chunks_mut(8) {
+                chunk.copy_from_slice(&self.next().to_le_bytes());
+            }
+            out
+        }
+
+        fn scalar(&mut self) -> NonZeroScalar {
+            loop {
+                let bytes = FieldBytes::from(self.bytes());
+                if let Some(k) = Option::<NonZeroScalar>::from(NonZeroScalar::new(reduce(&bytes))) {
+                    return k;
+                }
+            }
+        }
+    }
+
+    /// Welch's t statistic between two classes of timings, kept with
+    /// Welford's running mean and variance.
+    #[derive(Clone, Copy, Default)]
+    struct Welch {
+        n: [f64; 2],
+        mean: [f64; 2],
+        m2: [f64; 2],
+    }
+
+    impl Welch {
+        fn push(&mut self, class: usize, x: f64) {
+            self.n[class] += 1.0;
+            let delta = x - self.mean[class];
+            self.mean[class] += delta / self.n[class];
+            self.m2[class] += delta * (x - self.mean[class]);
+        }
+
+        fn t(&self) -> f64 {
+            let var = |c: usize| self.m2[c] / (self.n[c] - 1.0);
+            let se = (var(0) / self.n[0] + var(1) / self.n[1]).sqrt();
+            (self.mean[0] - self.mean[1]) / se
+        }
+    }
+
+    /// The class of each input slot: half fixed (0), half random (1),
+    /// in random order.
+    fn slot_classes(rng: &mut Rng) -> Vec<usize> {
+        let mut classes: Vec<usize> = (0..POOL).map(|j| j % 2).collect();
+        shuffle(rng, &mut classes);
+        classes
+    }
+
+    fn shuffle<T>(rng: &mut Rng, items: &mut [T]) {
+        for i in (1..items.len()).rev() {
+            let j = usize::try_from(rng.next() % (i as u64 + 1)).unwrap();
+            items.swap(i, j);
+        }
+    }
+
+    /// Times `op(slot)` for `runs()` runs, visiting the input slots in
+    /// a fresh random order on every pass, and returns the largest `|t|`
+    /// over the uncut timings and the timings cut at several
+    /// percentiles. Fixed and random inputs sit side by side in the
+    /// same slots, so both classes see the same memory traffic.
+    fn largest_t(name: &str, classes: &[usize], mut op: impl FnMut(usize)) -> f64 {
+        let runs = runs();
+        let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+        let mut order: Vec<usize> = (0..classes.len()).collect();
+        // Warm up caches, tables and the CPU clock.
+        for _ in 0..(runs / 50).div_ceil(classes.len()) {
+            shuffle(&mut rng, &mut order);
+            for &slot in &order {
+                op(slot);
+            }
+        }
+        let mut timings = Vec::with_capacity(runs);
+        while timings.len() < runs {
+            shuffle(&mut rng, &mut order);
+            for &slot in &order {
+                let start = Instant::now();
+                op(slot);
+                let nanos = start.elapsed().as_nanos();
+                timings.push((classes[slot], nanos as f64));
+            }
+        }
+        let mut sorted: Vec<f64> = timings.iter().map(|&(_, x)| x).collect();
+        sorted.sort_by(f64::total_cmp);
+        let mut cuts = Vec::new();
+        cuts.push(f64::INFINITY);
+        // Percentiles in tenths of a percent: p50 to p99.9.
+        for per_mille in [500, 700, 800, 900, 950, 990, 999] {
+            cuts.push(sorted[(sorted.len() - 1) * per_mille / 1000]);
+        }
+        let mut report = Vec::new();
+        let mut largest = 0.0f64;
+        for cut in cuts {
+            let mut w = Welch::default();
+            for &(class, x) in &timings {
+                if x <= cut {
+                    w.push(class, x);
+                }
+            }
+            let t = w.t();
+            largest = largest.max(t.abs());
+            report.push(format!("{t:+.2}"));
+        }
+        println!(
+            "{name}: {runs} runs, median {:.1} us, t (uncut, then cut at p50..p99.9) = {}",
+            sorted[sorted.len() / 2] / 1000.0,
+            report.join(" ")
+        );
+        largest
+    }
+
+    /// The ECDSA equations with `k = 1` and `d = 1` against random
+    /// `k` and `d`: inversion, `k * G` and the scalar arithmetic.
+    #[test]
+    #[ignore = "timing: run in release with --ignored"]
+    fn p256_timing_sign_equations() {
+        let mut rng = Rng(0x0123_4567_89ab_cdef);
+        let classes = slot_classes(&mut rng);
+        let one = NonZeroScalar::new(Scalar::ONE).unwrap();
+        let inputs: Vec<(NonZeroScalar, Scalar, Scalar)> = classes
+            .iter()
+            .map(|&class| {
+                let z = *rng.scalar();
+                if class == 0 {
+                    (one, Scalar::ONE, z)
+                } else {
+                    (rng.scalar(), *rng.scalar(), z)
+                }
+            })
+            .collect();
+        let t = largest_t("sign equations, k = d = 1 vs random", &classes, |slot| {
+            let (k, d, z) = &inputs[slot];
+            let _ = core::hint::black_box(sign_with_nonce(
+                core::hint::black_box(d),
+                core::hint::black_box(k),
+                z,
+            ));
+        });
+        assert!(t < LIMIT, "signing time depends on k or d: |t| = {t:.2}");
+    }
+
+    /// The whole signature (RFC 6979 nonce included) with one fixed key
+    /// and message against random keys and messages.
+    #[test]
+    #[ignore = "timing: run in release with --ignored"]
+    fn p256_timing_sign() {
+        let mut rng = Rng(0xfedc_ba98_7654_3210);
+        let classes = slot_classes(&mut rng);
+        let mut one = [0u8; 32];
+        one[31] = 1;
+        let inputs: Vec<(SigningKey, [u8; 32])> = classes
+            .iter()
+            .map(|&class| {
+                if class == 0 {
+                    (SigningKey::from_bytes(&one).unwrap(), [0u8; 32])
+                } else {
+                    let d: [u8; 32] = (*rng.scalar()).to_repr().into();
+                    (SigningKey::from_bytes(&d).unwrap(), rng.bytes())
+                }
+            })
+            .collect();
+        let t = largest_t("sign, fixed key and message vs random", &classes, |slot| {
+            let (key, message) = &inputs[slot];
+            let _ = core::hint::black_box(key.sign_fixed(core::hint::black_box(message)));
+        });
+        assert!(
+            t < LIMIT,
+            "signing time depends on the key or message: |t| = {t:.2}"
+        );
+    }
+
+    /// The harness must catch a real leak: variable-time inversion of
+    /// `k = 1` against random `k` (the routine checks use on public
+    /// values).
+    #[test]
+    #[ignore = "timing: run in release with --ignored"]
+    fn p256_timing_harness_catches_a_leak() {
+        let mut rng = Rng(0x5555_aaaa_3333_cccc);
+        let classes = slot_classes(&mut rng);
+        let inputs: Vec<NonZeroScalar> = classes
+            .iter()
+            .map(|&class| {
+                if class == 0 {
+                    NonZeroScalar::new(Scalar::ONE).unwrap()
+                } else {
+                    rng.scalar()
+                }
+            })
+            .collect();
+        let t = largest_t(
+            "control: variable-time inversion, k = 1 vs random",
+            &classes,
+            |slot| {
+                let _ =
+                    core::hint::black_box(core::hint::black_box(&inputs[slot]).invert_vartime());
+            },
+        );
+        assert!(
+            t > LIMIT,
+            "the harness missed a variable-time inversion: |t| = {t:.2}"
+        );
+    }
 }

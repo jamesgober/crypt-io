@@ -259,7 +259,11 @@ note in `hash` both explicitly forbid `tag == expected` /
   RFC 6979 deterministic, computed by crypt-io over its own
   HMAC-SHA256, so signing needs no random source and a bad one cannot
   leak the key; the output matches RFC 6979 appendix A.2.5. Scalar
-  multiplication and inversion are constant time. The private scalar
+  multiplication and inversion are constant time, and CI checks it
+  with a dudect-style timing test: signing with `k = d = 1` and with
+  one fixed key and message against random ones, with and without
+  `std`'s precomputed tables, Welch's t-test below 10 (a control run
+  of a variable-time inversion must score far above it). The private scalar
   is wiped on drop, as are the nonce state and the buffers
   `to_pkcs8_der` / `to_bytes` return. Signatures keep the `s` RFC 6979
   gives (not normalized to the low half), like AWS-LC; ECDSA
@@ -457,6 +461,7 @@ Coverage as of 1.7.0 (`cargo test --all-features`, stable):
 | Unit tests | 205 | All modules |
 | Integration tests | 129 | Streaming, `_into` APIs, sealed format, signatures, OTP, WebAuthn, regressions, wiping and allocation bounds |
 | Doctests | 56 | Public items with runnable examples |
+| Timing tests | 3 | P-256 signing, fixed against random keys and nonces (dudect-style, release build, run in CI), and a control that must catch a variable-time inversion |
 | `cargo-fuzz` targets | 11 | AEAD encrypt / decrypt, stream decrypt, hashes, MACs, HKDF, Argon2 PHC parsing, COSE keys, OTP checks, `_into` differential |
 | Known-answer and conformance vectors | | RFC 8439, NIST GCM, FIPS 180-4, RFC 4231, RFC 5869, BLAKE3 official, RFC 8018 / 7677 (PBKDF2), RFC 8032, NIST CAVP (RSA SigVer15, P-256), Wycheproof (Ed25519, RSA PKCS#1 v1.5, P-256 DER and P1363), RFC 4226 / 6238 (SHA-1, SHA-256, SHA-512 rows), RFC 2202, WebAuthn Level 3, frozen stream-format vectors |
 

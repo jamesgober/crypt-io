@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A timing test for `sign-p256-pure` signing, run in CI in a release
+  build with and without `std`'s precomputed tables. It times signing
+  with `k = d = 1`, and with one fixed key and message, against random
+  ones, and fails if Welch's t-test shows a difference (`|t|` of 10 or
+  more). A control run of a variable-time inversion must fail the same
+  test, so the check is known to work. No library change.
+
 ### Changed
 
 ### Fixed
