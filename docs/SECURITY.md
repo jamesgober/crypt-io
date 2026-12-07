@@ -468,7 +468,7 @@ Coverage as of 1.7.0 (`cargo test --all-features`, stable):
 Each release also runs a short fuzz pass over the targets it touched
 (1.6.0: `argon2_parse`, `stream_decrypt`, `aead_decrypt`, `cose_key`,
 120 s each; 1.7.0: `otp_check`, which also compares HMAC-SHA1 with
-AWS-LC, and `mac`, 180 s each).
+AWS-LC, and `mac`, 180 s each; 1.10.0: `stream_random_access`, 900 s).
 
 Per-release [`docs/release/`](release/) notes document the
 verification matrix at each phase. The full per-suite measured

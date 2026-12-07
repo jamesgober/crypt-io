@@ -51,6 +51,12 @@ way.
   more). A control run of a variable-time inversion must fail the same
   test, so the check is known to work.
 
+### Security
+
+- `serde_json` 1.0.157 and `rustix` 1.1.6 in the committed lockfile
+  (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0486). Both are
+  only used by tests and tooling, not by the library.
+
 ---
 
 ## [1.9.0] - 2026-12-07
