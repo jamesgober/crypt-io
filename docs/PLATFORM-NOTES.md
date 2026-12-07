@@ -127,7 +127,8 @@ choice. Switch when you have a reason.
   fast Ed25519 assembly (s2n-bignum) is not used in the MSVC build.
   RSA is close on both. Deploy signing-heavy services on Linux, or
   use `sign-ed25519-pure` (1.8.0) on Windows: about 10 µs to sign and
-  21 µs to check there, the same as on Linux.
+  21 µs to check there, the same as on Linux. P-256 signing
+  (`sign-p256-pure`, 1.9.0) is pure Rust on every platform. It signs in about 42 µs on both, with `std`.
 - **No issues with `path` separators** in the file helpers —
   `std::path::Path` handles the conversion.
 - **Line endings:** the repo uses LF throughout (see
@@ -152,18 +153,19 @@ The upstream RustCrypto crates use `cfg(target_arch)` and
 `cfg(target_feature)` to pick the right backend; no consumer-
 side configuration required.
 
-**Static musl binaries with signatures (1.8.0).** The AWS-LC features
-need a C compiler for the target, which a plain
+**Static musl binaries with signatures (1.8.0, 1.9.0).** The AWS-LC
+features need a C compiler for the target, which a plain
 `x86_64-unknown-linux-musl` setup does not have. For Ed25519 use
-`sign-ed25519-pure` instead; it builds with no C compiler at all (CI
-builds it with `CC=false`):
+`sign-ed25519-pure` (1.8.0), and for P-256 `sign-p256-pure` (1.9.0,
+signing and checking, Rust 1.87); they build with no C compiler at all (CI builds
+them with `CC=false`):
 
 ```bash
 rustup target add x86_64-unknown-linux-musl
-cargo build --target x86_64-unknown-linux-musl --release     --no-default-features --features std,sign-ed25519-pure
+cargo build --target x86_64-unknown-linux-musl --release     --no-default-features --features std,sign-ed25519-pure,sign-p256-pure
 ```
 
-RSA and P-256 have no pure-Rust backend in crypt-io.
+RSA has no pure-Rust backend in crypt-io.
 
 <hr>
 
@@ -183,8 +185,8 @@ crypt-io = { version = "1.2", default-features = false, features = [
 
 You need a global allocator (`alloc`). `kdf-pbkdf2` (1.3.0) works
 without `std`; the `sign-*` and `aead-aws-lc` features do not (AWS-LC needs
-`std`, and the features turn it on), except `sign-ed25519-pure` (1.8.0),
-which is pure Rust and does not need `std`. `otp` is pure Rust since 1.7.0 but
+`std`, and the features turn it on), except `sign-ed25519-pure` (1.8.0)
+and `sign-p256-pure` (1.9.0), which are pure Rust and do not need `std`. `otp` is pure Rust since 1.7.0 but
 still turns `std` on, as it did before. What works without `std`:
 
 | Works with no extra setup | Needs the `getrandom` feature (fresh randomness) | Needs `std` |
@@ -196,6 +198,7 @@ still turns `std` on, as it did before. What works without `std`:
 | `Tag`, `Error` (implements `core::error::Error`) | | |
 | `wipe`, `wipe_vec` (1.2.0) | | |
 | `sign::Ed25519SigningKey`, `sign::Ed25519PublicKey` with `sign-ed25519-pure` (1.8.0) | | |
+| `sign::EcdsaP256SigningKey` (except `generate`), `sign::EcdsaP256PublicKey` with `sign-p256-pure` (1.9.0) | `EcdsaP256SigningKey::generate` | |
 
 Without `std` and without `getrandom`, the functions in the middle
 column are not compiled at all, so a build can never fall back to a

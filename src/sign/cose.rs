@@ -50,13 +50,13 @@ pub const COSE_ALG_RS256: i64 = -257;
 /// challenge. Ed25519 keys of small order, with which one signature
 /// checks for every message, are refused here (1.6.0).
 ///
-/// New in 1.5.0. Requires at least one of `sign-p256`, `sign-ed25519`,
-/// `sign-ed25519-pure` (1.8.0), `sign-rsa`.
+/// New in 1.5.0. Requires at least one of `sign-p256`, `sign-p256-pure`
+/// (1.9.0), `sign-ed25519`, `sign-ed25519-pure` (1.8.0), `sign-rsa`.
 #[derive(Clone)]
 #[non_exhaustive]
 pub enum CosePublicKey {
     /// `ES256`.
-    #[cfg(feature = "sign-p256")]
+    #[cfg(any(feature = "sign-p256", feature = "sign-p256-pure"))]
     EcdsaP256(super::EcdsaP256PublicKey),
     /// `EdDSA` with Ed25519.
     #[cfg(any(feature = "sign-ed25519", feature = "sign-ed25519-pure"))]
@@ -131,7 +131,7 @@ impl CosePublicKey {
     #[must_use]
     pub fn algorithm(&self) -> i64 {
         match self {
-            #[cfg(feature = "sign-p256")]
+            #[cfg(any(feature = "sign-p256", feature = "sign-p256-pure"))]
             Self::EcdsaP256(_) => COSE_ALG_ES256,
             #[cfg(any(feature = "sign-ed25519", feature = "sign-ed25519-pure"))]
             Self::Ed25519(_) => COSE_ALG_EDDSA,
@@ -151,7 +151,7 @@ impl CosePublicKey {
     /// [`Error::AuthenticationFailed`] if the signature does not check.
     pub fn check(&self, message: &[u8], signature: &[u8]) -> Result<()> {
         match self {
-            #[cfg(feature = "sign-p256")]
+            #[cfg(any(feature = "sign-p256", feature = "sign-p256-pure"))]
             Self::EcdsaP256(k) => k.check_sha256(message, signature),
             #[cfg(any(feature = "sign-ed25519", feature = "sign-ed25519-pure"))]
             Self::Ed25519(k) => k.check(message, signature),
@@ -164,7 +164,7 @@ impl CosePublicKey {
 impl fmt::Debug for CosePublicKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            #[cfg(feature = "sign-p256")]
+            #[cfg(any(feature = "sign-p256", feature = "sign-p256-pure"))]
             Self::EcdsaP256(k) => f.debug_tuple("EcdsaP256").field(k).finish(),
             #[cfg(any(feature = "sign-ed25519", feature = "sign-ed25519-pure"))]
             Self::Ed25519(k) => f.debug_tuple("Ed25519").field(k).finish(),
@@ -174,13 +174,15 @@ impl fmt::Debug for CosePublicKey {
     }
 }
 
-#[cfg(feature = "sign-p256")]
+#[cfg(any(feature = "sign-p256", feature = "sign-p256-pure"))]
 fn es256(x: [u8; 32], y: [u8; 32]) -> Result<CosePublicKey> {
     super::EcdsaP256PublicKey::from_coordinates(&x, &y).map(CosePublicKey::EcdsaP256)
 }
-#[cfg(not(feature = "sign-p256"))]
+#[cfg(not(any(feature = "sign-p256", feature = "sign-p256-pure")))]
 fn es256(_: [u8; 32], _: [u8; 32]) -> Result<CosePublicKey> {
-    Err(Error::AlgorithmNotEnabled("ES256 (feature sign-p256)"))
+    Err(Error::AlgorithmNotEnabled(
+        "ES256 (feature sign-p256 or sign-p256-pure)",
+    ))
 }
 
 #[cfg(any(feature = "sign-ed25519", feature = "sign-ed25519-pure"))]

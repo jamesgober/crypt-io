@@ -1,7 +1,7 @@
 # crypt-io fuzz harness
 
-Nine `cargo-fuzz` targets covering every algorithm in `crypt-io`,
-plus the streaming frame format. Each target is a libfuzzer
+Twelve `cargo-fuzz` targets covering every algorithm in `crypt-io`,
+the streaming frame format and the key parsers. Each target is a libfuzzer
 harness that exercises the public API with arbitrary input bytes
 and asserts only that the library never panics, never enters an
 infinite loop, and never produces an unrecoverable failure.
@@ -19,6 +19,9 @@ infinite loop, and never produces an unrecoverable failure.
 | `argon2_parse` | `kdf::argon2_verify` PHC parser + `argon2_hash_with_params` | Panic on malformed PHC, parameter rejection |
 | `stream_decrypt` | `StreamDecryptor` + round-trip | Frame-parse panic, chunk-boundary buffering bug |
 | `audit_into_diff` | `decrypt` vs `decrypt_into`, single-shot tamper, stream `update` vs `update_into` | `_into` output left behind on error, a modified ciphertext or stream that decrypts, split-point divergence |
+| `cose_key` | `CosePublicKey::from_cose_key` + `check` | Panic on a hostile WebAuthn credential key |
+| `otp_check` | HOTP / TOTP checks against AWS-LC's HMAC | Wrong code accepted, panic at window edges |
+| `p256_pkcs8` | `EcdsaP256SigningKey::from_pkcs8_der` against AWS-LC's reader, then write, read back, sign, check | A key one reader loads and the other refuses, a different key loaded, a round trip that changes the key |
 
 ## Requirements
 
@@ -53,7 +56,7 @@ cargo +nightly fuzz run aead_decrypt -- -max_total_time=60
 cargo +nightly fuzz run aead_decrypt -- -max_total_time=3600
 
 # All targets, ~5 minutes each
-for t in aead_decrypt aead_encrypt hash_blake3 hash_sha2 mac hkdf argon2_parse stream_decrypt audit_into_diff; do
+for t in $(cargo +nightly fuzz list); do
     cargo +nightly fuzz run "$t" -- -max_total_time=300
 done
 

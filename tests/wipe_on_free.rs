@@ -126,6 +126,33 @@ fn secrets_do_not_survive_in_freed_memory() {
         );
     }
 
+    // P-256 (1.9.0): the PKCS#8 bytes `to_pkcs8_der` returns are wiped
+    // when dropped, and no big-endian copy of the scalar is left by
+    // loading, signing or dropping a key. (The key itself holds the
+    // scalar as little-endian limbs, wiped on drop by `p256`.)
+    #[cfg(feature = "sign-p256-pure")]
+    {
+        use crypt_io::sign::EcdsaP256SigningKey;
+        let scalar = *b"crypt-io p256 scalar marker 01!!";
+        set_marker(&scalar);
+        let der = EcdsaP256SigningKey::from_bytes(&scalar)
+            .unwrap()
+            .to_pkcs8_der();
+        let pkcs8 = Box::new(EcdsaP256SigningKey::from_pkcs8_der(&der).unwrap());
+        drop(der);
+        assert_eq!(
+            freed_with_marker(|| {
+                let key = Box::new(EcdsaP256SigningKey::from_bytes(&scalar).unwrap());
+                assert_eq!(key.sign_sha256_fixed(b"m"), pkcs8.sign_sha256_fixed(b"m"));
+                drop(key.to_pkcs8_der());
+                drop(key);
+                drop(pkcs8);
+            }),
+            0,
+            "P-256 scalar left in freed memory"
+        );
+    }
+
     #[cfg(all(feature = "stream", feature = "aead-chacha20"))]
     {
         use crypt_io::{Algorithm, stream};

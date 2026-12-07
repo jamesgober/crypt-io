@@ -16,6 +16,7 @@
 #![cfg(any(
     feature = "otp",
     feature = "sign-p256",
+    feature = "sign-p256-pure",
     feature = "sign-ed25519",
     feature = "sign-ed25519-pure",
     feature = "sign-rsa"
@@ -165,7 +166,7 @@ mod otp {
     }
 }
 
-#[cfg(feature = "sign-p256")]
+#[cfg(any(feature = "sign-p256", feature = "sign-p256-pure"))]
 mod p256 {
     use super::{Error, h, vectors};
     use crypt_io::sign::EcdsaP256PublicKey;
@@ -286,6 +287,7 @@ mod p256 {
 
 #[cfg(any(
     feature = "sign-p256",
+    feature = "sign-p256-pure",
     feature = "sign-ed25519",
     feature = "sign-ed25519-pure",
     feature = "sign-rsa"
@@ -295,7 +297,7 @@ mod webauthn {
     use crypt_io::sign::CosePublicKey;
 
     fn enabled(alg: i64) -> bool {
-        (alg == -7 && cfg!(feature = "sign-p256"))
+        (alg == -7 && cfg!(any(feature = "sign-p256", feature = "sign-p256-pure")))
             || (alg == -8 && cfg!(any(feature = "sign-ed25519", feature = "sign-ed25519-pure")))
             || (alg == -257 && cfg!(feature = "sign-rsa"))
     }
@@ -364,7 +366,7 @@ mod webauthn {
         ];
         for (bytes, msg) in cases {
             let err = CosePublicKey::from_cose_key(bytes).unwrap_err();
-            if !msg.is_empty() && cfg!(feature = "sign-p256") {
+            if !msg.is_empty() && cfg!(any(feature = "sign-p256", feature = "sign-p256-pure")) {
                 assert_eq!(err, Error::Sign(msg));
             }
         }

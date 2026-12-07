@@ -19,6 +19,72 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.9.0] - 2026-12-07
+
+P-256 signing in pure Rust, for Web Push (VAPID) and JOSE `ES256`. No
+change to any existing behaviour or output. MSRV stays 1.85.
+
+Release notes: [`docs/release/v1.9.0.md`](docs/release/v1.9.0.md).
+
+### Added
+
+- **Feature `sign-p256-pure`.** A new `EcdsaP256SigningKey`: ECDSA P-256
+  with SHA-256 and RFC 6979 deterministic nonces, returning the fixed
+  64-byte `r || s` signature a VAPID token (RFC 8292) or a JOSE `ES256`
+  JWT carries. Keys come from `generate` (OS random source), the raw
+  32-byte scalar (`from_bytes`, a JWK `d`) or unencrypted PKCS#8
+  (`from_pkcs8_der`), and go back out with `to_pkcs8_der` and
+  `to_bytes`. `public_key_sec1` gives the 65-byte uncompressed point
+  VAPID's `k=` and a push subscription's `applicationServerKey` use.
+  Signing is constant time, and the scalar is wiped when the key is
+  dropped. New constant `P256_SCALAR_LEN`.
+- The same feature gives `EcdsaP256PublicKey` and the P-256 COSE key
+  case in pure Rust, so a static musl build can sign and check P-256
+  with no C compiler and no AWS-LC. It accepts and refuses the same
+  keys and signatures as `sign-p256`. If `sign-p256` is also on,
+  AWS-LC checks and the pure-Rust code signs (AWS-LC's ECDSA signing
+  uses random nonces).
+- New optional dependency: `p256` 0.14 (RustCrypto, curve arithmetic
+  only). The ECDSA equations, RFC 6979, the PKCS#8 reader and writer and
+  the SPKI reader are crypt-io's own; no `ecdsa`, `rfc6979` or `hmac`
+  crate.
+- **`sign-p256-pure` needs Rust 1.87.** `p256` 0.14 needs
+  `crypto-bigint` 0.7.9 or later, the first releases without the timing
+  issues of RUSTSEC-2026-0387. Every other feature still builds on
+  Rust 1.85, and the crate's MSRV stays 1.85.
+- With `std`, signing takes about 42 µs on Linux and Windows x86-64
+  (`std` turns on `p256`'s precomputed base-point tables; without them
+  about 120 µs). The pure-Rust check takes about 120 µs, against 28 µs
+  on AWS-LC, so with both P-256 features on, AWS-LC does the checks.
+
+### Tests
+
+- RFC 6979 appendix A.2.5 (P-256, SHA-256, `sample` and `test`), and 64
+  more signatures from an independent Python implementation
+  (`tests/data/gen_p256_sign_vectors.py`, which checks itself against
+  the RFC first), including the keys 1, 2 and n - 1.
+- The NIST, Wycheproof (DER and P1363) and WebAuthn P-256 tests run
+  with `sign-p256-pure` alone too.
+- With both P-256 features on, the two backends are run against each
+  other: pure-Rust signatures check on AWS-LC and AWS-LC's check on the
+  pure-Rust code, PKCS#8 written by each loads in the other, and 28
+  PKCS#8 documents, 19 public key encodings and over 600 malformed or
+  edge-case signatures get the same answer from both.
+- PKCS#8 round trips, out-of-range scalars, truncated documents, the
+  wrong curve or algorithm, and a key that does not match its public
+  key.
+- A memory test that loading, signing with and dropping a P-256 key
+  leaves no copy of the scalar, and that `to_pkcs8_der`'s buffer is
+  wiped.
+- A new fuzz target, `p256_pkcs8`, checks crypt-io's PKCS#8 reader
+  against AWS-LC's on every input, then the round trip and a signature.
+- CI runs the `sign-p256-pure` feature sets on stable and 1.87, builds
+  it for `x86_64-unknown-linux-musl` with `CC=false` and for
+  `thumbv7em-none-eabihf`, and runs the signature tests as a static
+  musl binary.
+
+---
+
 ## [1.8.0] - 2026-12-03
 
 Ed25519 in pure Rust, for builds with no C compiler. No change to any
@@ -1704,5 +1770,6 @@ the deliberate stable cut.
 - Feature flags for AEAD (chacha20, aes-gcm), hashing (blake3, sha2), MAC (hmac, blake3 keyed), KDF (hkdf, argon2), stream encryption.
 - Dependencies wired: `mod-rand` for CSPRNG, `error-forge` for errors, optional `log-io` and `metrics-lib`.
 
-[Unreleased]: https://github.com/jamesgober/crypt-io/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/jamesgober/crypt-io/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/jamesgober/crypt-io/compare/v1.8.0...v1.9.0
 [0.1.0]: https://github.com/jamesgober/crypt-io/releases/tag/v0.1.0

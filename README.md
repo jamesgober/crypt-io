@@ -47,7 +47,7 @@ Or:
 cargo add crypt-io
 ```
 
-**MSRV:** Rust 1.85 (edition 2024). Older toolchains will not build. With an MSRV-aware resolver (edition 2024 / resolver 3) Cargo picks compatible versions by itself. In a workspace that still uses resolver 2 on Rust 1.85 to 1.87, run `cargo update -p sha2 --precise 0.11.0` (`sha2` 0.11.1 needs 1.88).
+**MSRV:** Rust 1.85 (edition 2024). Older toolchains will not build. One exception: the `sign-p256-pure` feature (1.9.0) needs Rust 1.87. With an MSRV-aware resolver (edition 2024 / resolver 3) Cargo picks compatible versions by itself. In a workspace that still uses resolver 2 on Rust 1.85 to 1.87, run `cargo update -p sha2 --precise 0.11.0` (`sha2` 0.11.1 needs 1.88).
 
 **`no_std`:** since 1.1.0, `default-features = false` builds as `no_std` + `alloc`; add the `getrandom` feature for anything that needs fresh randomness. See [`docs/PLATFORM-NOTES.md`](docs/PLATFORM-NOTES.md#no_std-110).
 
@@ -224,11 +224,11 @@ assert!(body.is_empty());
 
 With the default `zeroize` feature the writes are volatile, so the compiler cannot drop them. Both functions work without `std` (`default-features = false, features = ["zeroize"]`). New in 1.2.0.
 
-### Signatures (opt-in, 1.3.0; checks 1.4.0; P-256 and passkeys 1.5.0; pure-Rust Ed25519 1.8.0)
+### Signatures (opt-in, 1.3.0; checks 1.4.0; P-256 and passkeys 1.5.0; pure-Rust Ed25519 1.8.0; P-256 signing 1.9.0)
 
 ```toml
 [dependencies]
-crypt-io = { version = "1.8", features = ["sign-ed25519", "sign-rsa", "sign-p256"] }
+crypt-io = { version = "1.9", features = ["sign-ed25519", "sign-rsa", "sign-p256"] }
 ```
 
 ```rust,ignore
@@ -260,10 +260,37 @@ Ed25519 only, with no C compiler (static musl binaries, `no_std` targets):
 
 ```toml
 [dependencies]
-crypt-io = { version = "1.8", features = ["sign-ed25519-pure"] }
+crypt-io = { version = "1.9", features = ["sign-ed25519-pure"] }
 ```
 
 `sign-ed25519-pure` (1.8.0) gives the same `Ed25519SigningKey` and `Ed25519PublicKey` in pure Rust, over `ed25519-dalek`. Every input gets the same answer as on AWS-LC: the same keys and PKCS#8 documents, the same signatures, the same checks and errors. Signing is constant time and the seed is wiped on drop. On Linux x86-64 it signs in about 10 µs (AWS-LC 4.5 µs) and checks in about 21 µs (AWS-LC 20 µs). If `sign-ed25519` is also on, AWS-LC is used.
+
+P-256 signing, for Web Push (VAPID, RFC 8292) and JOSE `ES256`, also with no C compiler:
+
+```toml
+[dependencies]
+crypt-io = { version = "1.9", features = ["sign-p256-pure"] }   # needs Rust 1.87
+```
+
+```rust,ignore
+use crypt_io::sign::EcdsaP256SigningKey;
+
+// Once: make the VAPID key and store it.
+let key = EcdsaP256SigningKey::generate()?;
+let stored = key.to_pkcs8_der();                  // PKCS#8, wiped on drop
+
+// Per push: an ES256 JWT signed with it, and the public key.
+let key = EcdsaP256SigningKey::from_pkcs8_der(&stored)?;
+let jwt = format!("{}.{}", b64url(br#"{"typ":"JWT","alg":"ES256"}"#), b64url(&claims));
+let signature: [u8; 64] = key.sign_sha256_fixed(jwt.as_bytes());   // r || s
+let authorization = format!(
+    "vapid t={jwt}.{}, k={}",
+    b64url(&signature),
+    b64url(&key.public_key_sec1()),               // 65 bytes, 0x04 || x || y
+);
+```
+
+`sign-p256-pure` (1.9.0, needs Rust 1.87) adds `EcdsaP256SigningKey` and gives the same `EcdsaP256PublicKey` as `sign-p256`, in pure Rust over the RustCrypto `p256` crate. Signatures are deterministic (RFC 6979), signing is constant time, and the private key is wiped on drop. Keys load from PKCS#8 or the raw 32-byte scalar (a JWK `d`). The checks accept the same keys and signatures as AWS-LC. With `std` it signs in about 42 µs on Linux and Windows x86-64 and checks in about 120 µs (AWS-LC checks in 28 µs). If `sign-p256` is also on, AWS-LC checks and the pure-Rust code signs.
 
 ### One-time passwords (opt-in, 1.5.0)
 
@@ -276,7 +303,7 @@ let step = otp::totp_check(&secret, "492039", unix_seconds, 6, 1)?;  // ±30 s; 
 
 HOTP (RFC 4226) and TOTP (RFC 6238) with HMAC-SHA1, which every authenticator app uses (feature `otp`; pure Rust since 1.7.0, before that AWS-LC). Checks are constant time and return the matched step, so a replay guard is one comparison. HMAC-SHA1 is legacy and exists only in this module. Secrets must be at least 16 bytes (128 bits, as RFC 4226 requires); older 10-byte (80-bit) enrolments are refused on purpose, so re-enrol those users.
 
-The signing features (except `sign-ed25519-pure`) and `aead-aws-lc` use AWS-LC (through `aws-lc-rs`, the backend tls-net uses), which is C and assembly: they need a C compiler, and on Windows x86-64 either NASM or the `prebuilt-nasm` feature. The first build takes about 15 to 25 seconds longer. The default build does not include them and stays pure Rust. Private keys are cleansed when dropped, `Debug` never prints them, and RSA keys below 2048 bits are refused.
+The signing features (except `sign-ed25519-pure` and `sign-p256-pure`) and `aead-aws-lc` use AWS-LC (through `aws-lc-rs`, the backend tls-net uses), which is C and assembly: they need a C compiler, and on Windows x86-64 either NASM or the `prebuilt-nasm` feature. The first build takes about 15 to 25 seconds longer. The default build does not include them and stays pure Rust. Private keys are cleansed when dropped, `Debug` never prints them, and RSA keys below 2048 bits are refused.
 
 ### Usage limits
 
@@ -365,7 +392,7 @@ Reproduce: `cargo bench --all-features` (numbers vary by hardware — see PERFOR
 - [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) — measured throughput, contract-check matrix, parameter-choice guidance.
 - [`docs/FILE_FORMAT.md`](docs/FILE_FORMAT.md) — stream (v1, v2) and sealed wire format specs, with test vectors.
 - [`CHANGELOG.md`](CHANGELOG.md) — per-version Added / Changed / Security entries.
-- [`docs/release/`](docs/release) — per-release notes (`v0.2.0.md`, `v0.3.0.md`, …, `v1.8.0.md`).
+- [`docs/release/`](docs/release) — per-release notes (`v0.2.0.md`, `v0.3.0.md`, …, `v1.9.0.md`).
 
 <hr>
 

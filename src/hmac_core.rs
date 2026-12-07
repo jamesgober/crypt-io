@@ -33,7 +33,7 @@ use digest::Output;
 use crate::wipe::wipe;
 
 /// HMAC-SHA256 state (SHA-256 has a 64-byte block).
-#[cfg(feature = "mac-hmac")]
+#[cfg(any(feature = "mac-hmac", feature = "sign-p256-pure"))]
 pub(crate) type HmacSha256 = Hmac<sha2::Sha256, 64>;
 
 /// HMAC-SHA512 state (SHA-512 has a 128-byte block).
@@ -93,7 +93,7 @@ impl<D: Digest + Clone, const B: usize> Hmac<D, B> {
     }
 
     /// Return the tag.
-    #[cfg(feature = "mac-hmac")]
+    #[cfg(any(feature = "mac-hmac", feature = "sign-p256-pure"))]
     pub(crate) fn finalize(self) -> Output<D> {
         let mut tag = Output::<D>::default();
         self.finalize_into(&mut tag);
