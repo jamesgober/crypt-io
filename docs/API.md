@@ -99,6 +99,7 @@
     - [`RsaSigningKey`](#rsasigningkey)
     - [`RsaPublicKey` (1.4.0)](#rsapublickey)
     - [`EcdsaP256PublicKey` (1.5.0)](#ecdsap256publickey)
+    - [`EcdsaP256SigningKey` (1.9.0)](#ecdsap256signingkey)
     - [`CosePublicKey` (1.5.0)](#cosepublickey)
   - [`wipe` / `wipe_vec` (1.2.0)](#wipe--wipe_vec)
   - [`Tag`](#tag)
@@ -119,7 +120,7 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-crypt-io = "1.8"
+crypt-io = "1.9"
 ```
 
 ### Install via terminal
@@ -164,6 +165,7 @@ surface. Defaults give the full toolkit.
 | `sign-ed25519-pure` |  | 1.8.0. The same [`sign::Ed25519SigningKey`](#ed25519signingkey) and [`sign::Ed25519PublicKey`](#ed25519publickey) in pure Rust (`ed25519-dalek`): no C compiler (static musl builds), no `std`, same answers as `sign-ed25519`. If both are on, AWS-LC is used. |
 | `sign-rsa` |  | 1.3.0. [`sign::RsaSigningKey`](#rsasigningkey) (PKCS#1 v1.5, SHA-256, 2048 to 8192 bits); 1.4.0 [`sign::RsaPublicKey`](#rsapublickey). Same cost as `sign-ed25519`. |
 | `sign-p256` |  | 1.5.0. [`sign::EcdsaP256PublicKey`](#ecdsap256publickey) (verify only) and the `ES256` case of [`sign::CosePublicKey`](#cosepublickey). Same cost as `sign-ed25519`. |
+| `sign-p256-pure` |  | 1.9.0. [`sign::EcdsaP256SigningKey`](#ecdsap256signingkey) (RFC 6979 deterministic signing, PKCS#8, for Web Push VAPID and JOSE `ES256`), and the same [`sign::EcdsaP256PublicKey`](#ecdsap256publickey) and `ES256` COSE case as `sign-p256`, in pure Rust (`p256`): no C compiler, no `std`, same answers as `sign-p256`. |
 | `sign-all` |  | 1.3.0. Every signature feature (`sign-ed25519`, `sign-rsa`, and since 1.5.0 `sign-p256`). |
 | `otp` |  | 1.5.0. [`otp`](#otp-module): HOTP, TOTP, legacy HMAC-SHA1. Pure Rust since 1.7.0 (crypt-io's HMAC over `sha1`); 1.5 and 1.6 used AWS-LC. Turns on `std`. |
 | `prebuilt-nasm` |  | 1.3.0. Windows x86-64 without NASM: use the assembled objects shipped with `aws-lc-sys`. Does nothing without a feature that pulls AWS-LC (`sign-*`, `aead-aws-lc`). |
@@ -2050,13 +2052,15 @@ RFC 6238 appendix B; `totp_check` is fuzzed
 ### `sign` module
 
 Digital signatures behind the `sign-ed25519` (or `sign-ed25519-pure`),
-`sign-rsa` and `sign-p256` features (off by default): signing since
-1.3.0, checking since 1.4.0.
+`sign-rsa` and `sign-p256` (or `sign-p256-pure`) features (off by
+default): signing since 1.3.0, checking since 1.4.0, P-256 signing
+since 1.9.0.
 
 | Algorithm | Sign | Check | Signature | Used by |
 |---|---|---|---|---|
 | Ed25519 (RFC 8032) | [`Ed25519SigningKey`](#ed25519signingkey) | [`Ed25519PublicKey`](#ed25519publickey) | 64 bytes | DKIM `ed25519-sha256` (RFC 8463), JOSE `EdDSA` |
 | RSA PKCS#1 v1.5 + SHA-256 | [`RsaSigningKey`](#rsasigningkey), 2048 to 8192 bits | [`RsaPublicKey`](#rsapublickey), 2048 to 8192 bits (1024 on request) | modulus size | DKIM `rsa-sha256` (RFC 6376), JOSE `RS256` |
+| ECDSA P-256 + SHA-256 | [`EcdsaP256SigningKey`](#ecdsap256signingkey) (`sign-p256-pure`) | [`EcdsaP256PublicKey`](#ecdsap256publickey) | DER, or 64-byte `r \|\| s` | WebAuthn / COSE `ES256`, JOSE `ES256`, Web Push VAPID (RFC 8292) |
 
 A check returns `Err(Error::AuthenticationFailed)` for a signature that
 does not match, so `?` rejects forgeries. A public key that cannot be
@@ -2074,8 +2078,16 @@ and errors; the tests run the two against each other. On Linux x86-64
 it signs in about 10 µs (AWS-LC 4.5 µs) and checks in about 21 µs
 (AWS-LC 20 µs). With both Ed25519 features on, AWS-LC is used.
 
+P-256 has a pure-Rust backend too (1.9.0, feature `sign-p256-pure`,
+over the RustCrypto `p256` crate), and only that backend signs:
+AWS-LC's ECDSA signing draws a random nonce, while crypt-io signs with
+RFC 6979 deterministic nonces of its own. `EcdsaP256PublicKey` accepts
+and refuses the same keys and signatures on both backends; the tests
+run them against each other. With both P-256 features on, AWS-LC
+checks and the pure-Rust code signs.
+
 **Build cost.** AWS-LC (every `sign-*` feature except
-`sign-ed25519-pure`) is C and assembly:
+`sign-ed25519-pure` and `sign-p256-pure`) is C and assembly:
 
 - a C compiler on every platform;
 - on Windows x86-64, NASM on the `PATH`, or the `prebuilt-nasm`
@@ -2090,14 +2102,15 @@ it signs in about 10 µs (AWS-LC 4.5 µs) and checks in about 21 µs
 **Key handling.** Private keys stay inside AWS-LC, which cleanses
 every allocation when it frees it; crypt-io keeps no copy. With
 `sign-ed25519-pure`, the seed and the expanded key are wiped when the
-key is dropped. Signing is constant time on both backends. The bytes
+key is dropped, and with `sign-p256-pure` the P-256 scalar is. Signing
+is constant time on every backend. The bytes
 you parse from (PKCS#8, PKCS#1, a seed) remain in your buffer: wipe
 them with [`wipe`](#wipe--wipe_vec) once the key is built. `Debug`
-prints the public key (Ed25519) or the modulus size (RSA), never
-private material. Both types are `Send + Sync`.
+prints the public key (Ed25519, P-256) or the modulus size (RSA),
+never private material. Every type is `Send + Sync`.
 
-**Not provided:** key generation, RSA-PSS, ECDSA signing, ECDSA on
-other curves.
+**Not provided:** key generation for Ed25519 and RSA (P-256 has
+`generate`), RSA-PSS, ECDSA on other curves.
 
 <a href="#top">↑ TOP</a>
 
@@ -2287,7 +2300,7 @@ key.check_pkcs1v15_sha256(&header_data, &b)?;          // Err(AuthenticationFail
 #### `EcdsaP256PublicKey`
 
 ```rust
-#[cfg(feature = "sign-p256")]
+#[cfg(any(feature = "sign-p256", feature = "sign-p256-pure"))]
 #[derive(Clone)]
 pub struct EcdsaP256PublicKey { /* parsed key */ }
 
@@ -2310,17 +2323,81 @@ uses it (`r || s`, `check_sha256_fixed`). The point is checked to be on
 the curve when parsed; another curve is refused. A failed check is
 `AuthenticationFailed`; a bad key is `Error::Sign`. Checked against NIST
 CAVP SigVer and every case of Wycheproof's P-256 SHA-256 DER and P1363
-files (`tests/otp_webauthn.rs`).
+files (`tests/otp_webauthn.rs`). Since 1.9.0 it is also available in
+pure Rust with `sign-p256-pure`, with the same answers.
+
+<a href="#top">↑ TOP</a>
+
+#### `EcdsaP256SigningKey`
+
+```rust
+#[cfg(feature = "sign-p256-pure")]
+pub struct EcdsaP256SigningKey { /* scalar, wiped on drop */ }
+
+impl EcdsaP256SigningKey {
+    pub fn generate() -> Result<Self>;                         // std or getrandom
+    pub fn from_bytes(scalar: &[u8; 32]) -> Result<Self>;      // big-endian, a JWK d
+    pub fn from_pkcs8_der(der: &[u8]) -> Result<Self>;
+    pub fn to_pkcs8_der(&self) -> Zeroizing<Vec<u8>>;          // 138 bytes
+    pub fn to_bytes(&self) -> Zeroizing<[u8; 32]>;
+    pub fn public_key_sec1(&self) -> [u8; 65];                 // 0x04 || x || y
+    pub fn sign_sha256_fixed(&self, message: &[u8]) -> [u8; 64]; // r || s
+}
+// Debug (public key, hex); Send + Sync.
+
+pub const P256_SCALAR_LEN: usize = 32;
+```
+
+New in 1.9.0. ECDSA P-256 signing with SHA-256, in pure Rust: the
+`ES256` of a Web Push VAPID token (RFC 8292) and of JOSE / JWT
+(RFC 7518 section 3.4). The signature is the fixed `r || s` form JOSE
+uses; `message` is the data, hashed inside.
+
+Nonces follow RFC 6979 (HMAC-SHA256), so the same key and message
+always give the same signature and signing needs no random source.
+Signing is constant time. `s` is not normalized to the low half (as
+RFC 6979 and AWS-LC leave it); `EcdsaP256PublicKey` accepts both.
+
+`from_pkcs8_der` reads an unencrypted PKCS#8 v1 or v2 document holding
+an RFC 5915 `ECPrivateKey` on P-256 (`openssl genpkey -algorithm EC
+-pkeyopt ec_paramgen_curve:P-256`). The reader is crypt-io's own,
+strict DER, and takes exactly what AWS-LC takes: the curve named in
+the algorithm or in the key, the public key present or not (if present,
+in any SEC1 form, it must match), and a scalar with leading zeros
+dropped or added, as some encoders write it. `to_pkcs8_der` writes the
+layout OpenSSL and AWS-LC write, which AWS-LC's `EcdsaKeyPair::from_pkcs8`
+reads. `from_bytes` takes the raw scalar (Web Push libraries often
+store VAPID keys this way); zero and values not below the group order
+are refused.
+
+The scalar is wiped when the key is dropped, and the buffers
+`to_pkcs8_der` and `to_bytes` return are wiped when they are dropped.
+The bytes you load from stay in your buffer: wipe them with
+[`wipe`](#wipe--wipe_vec). Checked against RFC 6979 appendix A.2.5 and
+64 signatures from an independent implementation (`tests/sign.rs`),
+and against AWS-LC both ways.
+
+```rust
+# #[cfg(feature = "sign-p256-pure")] {
+use crypt_io::sign::{EcdsaP256PublicKey, EcdsaP256SigningKey};
+let key = EcdsaP256SigningKey::from_bytes(&[7; 32])?;
+let jwt = b"eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiJ9.e30";
+let signature = key.sign_sha256_fixed(jwt);
+assert_eq!(signature, key.sign_sha256_fixed(jwt));          // deterministic
+EcdsaP256PublicKey::from_sec1(&key.public_key_sec1())?.check_sha256_fixed(jwt, &signature)?;
+# }
+# Ok::<(), crypt_io::Error>(())
+```
 
 <a href="#top">↑ TOP</a>
 
 #### `CosePublicKey`
 
 ```rust
-#[cfg(any(feature = "sign-p256", feature = "sign-ed25519", feature = "sign-ed25519-pure", feature = "sign-rsa"))]
+#[cfg(any(feature = "sign-p256", feature = "sign-p256-pure", feature = "sign-ed25519", feature = "sign-ed25519-pure", feature = "sign-rsa"))]
 #[non_exhaustive]
 pub enum CosePublicKey {
-    EcdsaP256(EcdsaP256PublicKey),   // sign-p256,   COSE alg -7   (ES256)
+    EcdsaP256(EcdsaP256PublicKey),   // sign-p256(-pure),    COSE alg -7 (ES256)
     Ed25519(Ed25519PublicKey),       // sign-ed25519(-pure), COSE alg -8 (EdDSA)
     Rsa(RsaPublicKey),               // sign-rsa,    COSE alg -257 (RS256)
 }

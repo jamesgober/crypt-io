@@ -23,7 +23,8 @@ use crate::error::{Error, Result};
     not(any(
         feature = "aead-chacha20",
         feature = "aead-aes-gcm",
-        feature = "kdf-argon2"
+        feature = "kdf-argon2",
+        feature = "sign-p256-pure"
     )),
     allow(dead_code)
 )]

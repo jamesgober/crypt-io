@@ -247,6 +247,21 @@ for limits that protect against hostile input. No wire format changed.
 - `Tag` equality, the HMAC checks and the OTP checks share a faster
   constant-time compare (about 15 times faster for a 16-byte tag).
 
+### Added in 1.9.0 (covered by the same promise)
+
+- Feature `sign-p256-pure`: `sign::EcdsaP256SigningKey` (`generate`,
+  `from_bytes`, `from_pkcs8_der`, `to_pkcs8_der`, `to_bytes`,
+  `public_key_sec1`, `sign_sha256_fixed`, `Debug`) and
+  `sign::P256_SCALAR_LEN`, plus the existing `sign::EcdsaP256PublicKey`
+  and the P-256 COSE case in pure Rust.
+- Signatures are RFC 6979 deterministic: for a given key and message,
+  `sign_sha256_fixed` returns the same 64 bytes in every 1.x release.
+  `to_pkcs8_der` keeps its 138-byte layout.
+- `EcdsaP256PublicKey` gives the same answer on both backends for every
+  key and signature, and `from_pkcs8_der` accepts what AWS-LC's reader
+  accepts; a difference is a bug. With `sign-p256` also on, AWS-LC
+  checks and the pure-Rust code signs.
+
 ### Added in 1.8.0 (covered by the same promise)
 
 - Feature `sign-ed25519-pure`: the existing `sign::Ed25519SigningKey`,

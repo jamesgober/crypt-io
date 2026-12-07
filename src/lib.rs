@@ -41,7 +41,8 @@
 //!   `sign-p256` features. They
 //!   use AWS-LC, so they need a C compiler; the default build stays pure Rust.
 //!   `sign-ed25519-pure` (1.8.0) is Ed25519 in pure Rust, with no C compiler
-//!   (static musl builds) and no `std`.
+//!   (static musl builds) and no `std`; `sign-p256-pure` (1.9.0) is ECDSA
+//!   P-256 in pure Rust, signing included (Web Push VAPID, JOSE `ES256`).
 //! - **One-time passwords**: HOTP and TOTP with the HMAC-SHA1 authenticator
 //!   apps use, in the `otp` module (feature `otp`, 1.5.0; pure Rust since
 //!   1.7.0). HMAC-SHA1 is legacy and lives only there.
@@ -138,7 +139,8 @@ mod error;
     feature = "kdf-hkdf",
     feature = "kdf-pbkdf2",
     feature = "stream",
-    feature = "otp"
+    feature = "otp",
+    feature = "sign-p256-pure"
 ))]
 mod hmac_core;
 #[cfg(any(feature = "std", feature = "getrandom"))]
@@ -166,7 +168,8 @@ pub mod stream;
     feature = "sign-ed25519",
     feature = "sign-ed25519-pure",
     feature = "sign-rsa",
-    feature = "sign-p256"
+    feature = "sign-p256",
+    feature = "sign-p256-pure"
 ))]
 pub mod sign;
 

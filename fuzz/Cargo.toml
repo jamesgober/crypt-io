@@ -40,6 +40,7 @@ features = [
     "kdf-argon2",
     "stream",
     "sign-all",
+    "sign-p256-pure",
     "otp",
 ]
 
@@ -121,5 +122,11 @@ doc = false
 [[bin]]
 name = "otp_check"
 path = "fuzz_targets/otp_check.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "p256_pkcs8"
+path = "fuzz_targets/p256_pkcs8.rs"
 test = false
 doc = false

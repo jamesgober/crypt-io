@@ -1,11 +1,12 @@
 //! Digital signatures: signing (1.3.0), checking (1.4.0), ECDSA P-256
-//! and WebAuthn COSE keys (1.5.0), pure-Rust Ed25519 (1.8.0).
+//! and WebAuthn COSE keys (1.5.0), pure-Rust Ed25519 (1.8.0), pure-Rust
+//! P-256 signing (1.9.0).
 //!
 //! | Algorithm | Sign | Check | Signature | Feature |
 //! |---|---|---|---|---|
 //! | Ed25519 ([RFC 8032]) | `Ed25519SigningKey` | `Ed25519PublicKey` | 64 bytes | `sign-ed25519` or `sign-ed25519-pure` |
 //! | RSA PKCS#1 v1.5 with SHA-256 ([RFC 8017]) | `RsaSigningKey` (2048 to 8192 bits) | `RsaPublicKey` (2048 to 8192 bits; 1024 with `from_der_allow_1024`) | modulus size | `sign-rsa` |
-//! | ECDSA P-256 with SHA-256 | (verify only) | `EcdsaP256PublicKey` | DER, or 64-byte `r \|\| s` | `sign-p256` |
+//! | ECDSA P-256 with SHA-256 | `EcdsaP256SigningKey` (`sign-p256-pure` only) | `EcdsaP256PublicKey` | DER, or 64-byte `r \|\| s` | `sign-p256` or `sign-p256-pure` |
 //!
 //! `CosePublicKey` parses a WebAuthn credential key (COSE `ES256`,
 //! `EdDSA`, `RS256`) and checks assertion signatures with whichever of
@@ -45,6 +46,13 @@
 //! 4.5 µs) and checks in about 21 µs (AWS-LC 20 µs). If both Ed25519
 //! features are on, AWS-LC is used.
 //!
+//! `sign-p256-pure` (1.9.0) does the same for P-256 (over the `RustCrypto`
+//! `p256` crate) and adds signing: `EcdsaP256SigningKey`, with
+//! deterministic RFC 6979 nonces, for Web Push VAPID (RFC 8292) and JOSE
+//! `ES256`. `EcdsaP256PublicKey` accepts the same keys and signatures as
+//! on AWS-LC; if both P-256 features are on, AWS-LC checks and the pure
+//! backend signs.
+//!
 //! # Key handling
 //!
 //! - Private keys live inside AWS-LC, which overwrites (cleanses) every
@@ -52,7 +60,8 @@
 //!   crypt-io keeps no copy of its own.
 //! - With `sign-ed25519-pure`, the seed and the expanded key are wiped
 //!   when the key is dropped (`zeroize`, always on for this backend).
-//!   Signing is constant time on both backends.
+//!   Signing is constant time on both backends. The same holds for the
+//!   P-256 scalar with `sign-p256-pure`.
 //! - The bytes you parse a key from (PKCS#8, PKCS#1, a seed) stay in
 //!   your buffer; wipe it with [`crate::wipe`] once the key is built.
 //! - `Debug` never prints private key material.
@@ -83,14 +92,16 @@
 mod cose;
 #[cfg(any(feature = "sign-ed25519", feature = "sign-ed25519-pure"))]
 mod ed25519;
-#[cfg(feature = "sign-p256")]
+#[cfg(any(feature = "sign-p256", feature = "sign-p256-pure"))]
 mod p256;
 #[cfg(feature = "sign-rsa")]
 mod rsa;
 
 pub use self::cose::{COSE_ALG_EDDSA, COSE_ALG_ES256, COSE_ALG_RS256, CosePublicKey};
-#[cfg(feature = "sign-p256")]
+#[cfg(any(feature = "sign-p256", feature = "sign-p256-pure"))]
 pub use self::p256::{EcdsaP256PublicKey, P256_FIXED_SIGNATURE_LEN, P256_SEC1_UNCOMPRESSED_LEN};
+#[cfg(feature = "sign-p256-pure")]
+pub use self::p256::{EcdsaP256SigningKey, P256_SCALAR_LEN};
 
 #[cfg(any(feature = "sign-ed25519", feature = "sign-ed25519-pure"))]
 pub use self::ed25519::{

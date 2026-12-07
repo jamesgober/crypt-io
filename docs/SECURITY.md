@@ -250,6 +250,23 @@ note in `hash` both explicitly forbid `tag == expected` /
   public key that is not canonically encoded fails every check, and
   PKCS#8 follows AWS-LC's rules (crypt-io's own strict DER reader,
   not `ed25519-dalek`'s). With `sign-ed25519` also on, AWS-LC is used.
+- **Pure-Rust P-256 (1.9.0, feature `sign-p256-pure`)** uses the
+  RustCrypto `p256` crate (0.13) for curve arithmetic and `ecdsa`
+  (0.16, `hazmat`) for the sign / verify equations. Nonces are
+  RFC 6979 deterministic, computed by crypt-io over its own
+  HMAC-SHA256, so signing needs no random source and a bad one cannot
+  leak the key; the output matches RFC 6979 appendix A.2.5. Scalar
+  multiplication and inversion are constant time. The private scalar
+  is wiped on drop, as are the nonce state and the buffers
+  `to_pkcs8_der` / `to_bytes` return. Signatures keep the `s` RFC 6979
+  gives (not normalized to the low half), like AWS-LC; ECDSA
+  signatures are malleable either way, so never use their bytes as an
+  ID. Checking accepts and refuses exactly what AWS-LC does (strict
+  DER signatures, the same SPKI and SEC1 forms), and PKCS#8 is read by
+  crypt-io's own strict DER reader with AWS-LC's rules; tests run both
+  backends side by side and a fuzz target compares the PKCS#8 readers.
+  AWS-LC has no deterministic ECDSA, so P-256 signing is pure Rust even
+  with `sign-p256` on (which then serves the checks).
 - **Checking (1.4.0).** `Ed25519PublicKey::check` and
   `RsaPublicKey::check_pkcs1v15_sha256` return `AuthenticationFailed`
   for any mismatch, so `?` rejects forgeries, and `Error::Sign` for a

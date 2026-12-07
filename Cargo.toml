@@ -1,6 +1,6 @@
 [package]
 name = "crypt-io"
-version = "1.8.0"
+version = "1.9.0"
 edition = "2024"
 rust-version = "1.85"
 readme = "README.md"
@@ -125,6 +125,12 @@ sign-all = ["sign-ed25519", "sign-rsa", "sign-p256"]
 # compiler (static musl builds). If `sign-ed25519` is also on, AWS-LC
 # serves those types and this backend only takes part in tests.
 sign-ed25519-pure = ["dep:ed25519-dalek"]
+# ECDSA P-256 in pure Rust (1.9.0): `EcdsaP256SigningKey` (RFC 6979
+# deterministic signing, PKCS#8, for Web Push VAPID and JOSE `ES256`) and
+# the same `EcdsaP256PublicKey` as `sign-p256`, over `p256`, with no C
+# compiler and no `std`. If `sign-p256` is also on, AWS-LC checks and
+# this backend signs.
+sign-p256-pure = ["dep:p256", "dep:ecdsa", "hash-sha2", "zeroize"]
 
 # One-time passwords (1.5.0): HOTP (RFC 4226) and TOTP (RFC 6238) with
 # HMAC-SHA1, which every authenticator app uses. Legacy HMAC-SHA1 lives
@@ -194,6 +200,12 @@ aws-lc-rs = { version = "1.19", optional = true, default-features = false, featu
 # builds for static musl targets. `fast` uses precomputed tables and
 # `zeroize` wipes the signing key on drop. PKCS#8 is parsed in-crate.
 ed25519-dalek = { version = "3", optional = true, default-features = false, features = ["fast", "zeroize"] }
+# Pure-Rust ECDSA P-256 (`sign-p256-pure`, 1.9.0): curve arithmetic and
+# the sign/verify primitives only. RFC 6979 nonces run on crypt-io's own
+# HMAC-SHA256 (no `rfc6979`/`hmac` crates); keys and PKCS#8 are read and
+# written in-crate.
+p256 = { version = "0.13.2", optional = true, default-features = false, features = ["arithmetic"] }
+ecdsa = { version = "0.16.9", optional = true, default-features = false, features = ["arithmetic", "hazmat"] }
 
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }
