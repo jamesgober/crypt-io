@@ -46,8 +46,8 @@
 //! 4.5 µs) and checks in about 21 µs (AWS-LC 20 µs). If both Ed25519
 //! features are on, AWS-LC is used.
 //!
-//! `sign-p256-pure` (1.9.0) does the same for P-256 (over the `RustCrypto`
-//! `p256` crate) and adds signing: `EcdsaP256SigningKey`, with
+//! `sign-p256-pure` (1.9.0, Rust 1.87) does the same for P-256 (over the
+//! `RustCrypto` `p256` crate) and adds signing: `EcdsaP256SigningKey`, with
 //! deterministic RFC 6979 nonces, for Web Push VAPID (RFC 8292) and JOSE
 //! `ES256`. `EcdsaP256PublicKey` accepts the same keys and signatures as
 //! on AWS-LC; if both P-256 features are on, AWS-LC checks and the pure

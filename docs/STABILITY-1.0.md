@@ -292,6 +292,11 @@ for limits that protect against hostile input. No wire format changed.
 - **MSRV raises are minor-version events**, not patch. If you pin
   `crypt-io = "=1.3.0"` you'll never see an MSRV change without
   opting in.
+- **A feature added later may need a newer Rust** when its
+  dependencies leave no choice; the crate's MSRV and every existing
+  feature stay where they are. So far: `sign-p256-pure` (1.9.0) needs
+  Rust 1.87, because the `crypto-bigint` releases that fix
+  RUSTSEC-2026-0387 do.
 
 <hr>
 

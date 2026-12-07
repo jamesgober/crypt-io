@@ -1,26 +1,29 @@
 //! ECDSA P-256 with SHA-256 in pure Rust (`sign-p256-pure`, 1.9.0).
 //!
-//! Curve arithmetic and the sign / verify equations come from the
-//! `RustCrypto` `p256` and `ecdsa` crates. Everything around them is
-//! crypt-io's own, so that the rules are the ones AWS-LC applies and no
-//! further crates are needed:
+//! Curve arithmetic comes from the `RustCrypto` `p256` crate. Everything
+//! above it is crypt-io's own, so that the rules are the ones AWS-LC
+//! applies and no further crates are needed:
 //!
+//! - the ECDSA equations (FIPS 186-5 section 6.4), a dozen lines;
 //! - RFC 6979 deterministic nonces over crypt-io's HMAC-SHA256;
 //! - strict DER for signatures (`SEQUENCE { INTEGER r, INTEGER s }`),
 //!   `SubjectPublicKeyInfo` and PKCS#8 private keys.
 //!
 //! Signing is constant time: fixed-base scalar multiplication and
-//! scalar inversion in `p256` do not branch on secrets. The private
-//! scalar is wiped when the key is dropped.
+//! scalar inversion in `p256` do not branch on secrets. Checking works
+//! on public values only and uses the faster variable-time routines.
+//! The private scalar is wiped when the key is dropped.
 
 // Secrets (the scalar, nonce inputs) are passed by reference, not
 // copied around the stack.
 #![allow(clippy::trivially_copy_pass_by_ref)]
 
-use ::p256::elliptic_curve::sec1::ToEncodedPoint;
-use ::p256::{FieldBytes, NistP256, NonZeroScalar, ProjectivePoint, SecretKey};
-use ecdsa::Signature;
-use ecdsa::hazmat::{sign_prehashed, verify_prehashed};
+use ::p256::elliptic_curve::Field as _;
+use ::p256::elliptic_curve::ops::{Invert, MulByGeneratorVartime, Reduce};
+use ::p256::elliptic_curve::point::AffineCoordinates;
+use ::p256::elliptic_curve::sec1::ToSec1Point;
+use ::p256::elliptic_curve::{Group, PrimeField};
+use ::p256::{FieldBytes, NonZeroScalar, ProjectivePoint, Scalar, SecretKey};
 use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -59,17 +62,44 @@ impl PublicKey {
     }
 
     pub(super) fn check_der(&self, message: &[u8], signature: &[u8]) -> bool {
-        parse_der_signature(signature).is_some_and(|sig| self.verify(message, sig))
+        parse_der_signature(signature).is_some_and(|(r, s)| self.verify(message, &r, &s))
     }
 
     pub(super) fn check_fixed(&self, message: &[u8], signature: &[u8]) -> bool {
-        Signature::<NistP256>::from_slice(signature).is_ok_and(|sig| self.verify(message, sig))
+        if signature.len() != P256_FIXED_SIGNATURE_LEN {
+            return false;
+        }
+        let (r, s) = signature.split_at(32);
+        self.verify(message, &field_bytes(r), &field_bytes(s))
     }
 
-    fn verify(&self, message: &[u8], signature: Signature<NistP256>) -> bool {
-        let z = field_bytes(&Sha256::digest(message));
-        verify_prehashed::<NistP256>(&self.0, &z, &signature).is_ok()
+    /// FIPS 186-5 section 6.4.2: `r` and `s` must be in `1..n`, and the
+    /// x-coordinate of `[u1]G + [u2]Q`, reduced mod `n`, must be `r`.
+    /// `s` may be high, as on AWS-LC.
+    fn verify(&self, message: &[u8], r: &FieldBytes, s: &FieldBytes) -> bool {
+        let r = Option::<NonZeroScalar>::from(NonZeroScalar::from_repr(*r));
+        let s = Option::<NonZeroScalar>::from(NonZeroScalar::from_repr(*s));
+        let (Some(r), Some(s)) = (r, s) else {
+            return false;
+        };
+        let z = reduce(&field_bytes(&Sha256::digest(message)));
+        let s_inv = *s.invert_vartime();
+        let point = ProjectivePoint::mul_by_generator_and_mul_add_vartime(
+            &(z * s_inv),
+            &(*r * s_inv),
+            &self.0,
+        );
+        if bool::from(point.is_identity()) {
+            return false;
+        }
+        reduce(&point.to_affine().x()) == *r
     }
+}
+
+/// A 32-byte big-endian value reduced mod `n` (the `bits2int` and
+/// `int2octets` steps for P-256, where `qlen` = 256).
+fn reduce(bytes: &FieldBytes) -> Scalar {
+    <Scalar as Reduce<FieldBytes>>::reduce(bytes)
 }
 
 /// A SEC1 point: compressed, uncompressed or hybrid (`0x06` / `0x07`,
@@ -124,8 +154,9 @@ fn check_algorithm(algorithm: &[u8]) -> Result<()> {
 }
 
 /// A strict DER `ECDSA-Sig-Value` (`SEQUENCE { INTEGER r, INTEGER s }`),
-/// nothing after it. `r` and `s` must be in `1..n`.
-fn parse_der_signature(der: &[u8]) -> Option<Signature<NistP256>> {
+/// nothing after it: `r` and `s` as 32-byte big-endian values (the range
+/// check is the caller's).
+fn parse_der_signature(der: &[u8]) -> Option<(FieldBytes, FieldBytes)> {
     let (body, after) = read(der, 0x30).ok()?;
     if !after.is_empty() {
         return None;
@@ -135,7 +166,7 @@ fn parse_der_signature(der: &[u8]) -> Option<Signature<NistP256>> {
     if !rest.is_empty() {
         return None;
     }
-    Signature::<NistP256>::from_scalars(r, s).ok()
+    Some((r, s))
 }
 
 /// A positive DER `INTEGER` of at most 32 bytes, as a big-endian field
@@ -236,30 +267,40 @@ impl SigningKey {
         self.public
     }
 
+    /// FIPS 186-5 section 6.4.1 with `k` from RFC 6979. Names as in
+    /// the standard.
+    #[allow(clippy::many_single_char_names)]
     pub(super) fn sign_fixed(&self, message: &[u8]) -> [u8; P256_FIXED_SIGNATURE_LEN] {
-        let z = field_bytes(&Sha256::digest(message));
-        let mut d = self.secret.to_nonzero_scalar();
+        let h1 = field_bytes(&Sha256::digest(message));
+        let z = reduce(&h1);
+        let mut d = *self.secret.to_nonzero_scalar();
         let mut x = self.to_bytes();
-        let mut nonces = Rfc6979::new(&x, &z);
+        let mut nonces = Rfc6979::new(&x, &h1);
         x.zeroize();
-        let signature = loop {
-            let mut k = *nonces.next();
-            let signed = sign_prehashed::<NistP256, _>(&d, k, &z);
+        let (r, s) = loop {
+            let mut k = nonces.next();
+            // Constant-time inversion and fixed-base multiplication.
+            let mut k_inv = *k.invert();
+            let point = ProjectivePoint::mul_by_generator(&*k).to_affine();
+            let r = reduce(&point.x());
+            let s = k_inv * (z + r * d);
             k.zeroize();
+            k_inv.zeroize();
             // `r` or `s` of zero: take the next nonce (RFC 6979 3.4).
-            if let Ok((signature, _)) = signed {
-                break signature;
+            if !bool::from(r.is_zero()) && !bool::from(s.is_zero()) {
+                break (r, s);
             }
         };
         d.zeroize();
         let mut out = [0u8; P256_FIXED_SIGNATURE_LEN];
-        out.copy_from_slice(&signature.to_bytes());
+        out[..32].copy_from_slice(&r.to_repr());
+        out[32..].copy_from_slice(&s.to_repr());
         out
     }
 }
 
 fn encode_public(secret: &SecretKey) -> [u8; P256_SEC1_UNCOMPRESSED_LEN] {
-    let point = secret.public_key().to_encoded_point(false);
+    let point = secret.public_key().to_sec1_point(false);
     let mut out = [0u8; P256_SEC1_UNCOMPRESSED_LEN];
     out.copy_from_slice(point.as_bytes());
     out
@@ -284,9 +325,8 @@ struct Rfc6979 {
 
 impl Rfc6979 {
     fn new(x: &[u8; 32], h1: &FieldBytes) -> Self {
-        use ::p256::elliptic_curve::PrimeField;
-        use ::p256::elliptic_curve::ops::Reduce;
-        let h1 = <::p256::Scalar as Reduce<::p256::U256>>::reduce_bytes(h1).to_repr();
+        // bits2octets(h1): h1 mod q, as 32 bytes.
+        let h1 = reduce(h1).to_repr();
         let mut state = Self {
             k: Zeroizing::new([0u8; 32]),
             v: Zeroizing::new([1u8; 32]),

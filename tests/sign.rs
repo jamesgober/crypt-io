@@ -25,6 +25,10 @@
 #[path = "data/sign_vectors.rs"]
 mod vectors;
 
+#[cfg(feature = "sign-p256-pure")]
+#[path = "data/p256_sign_vectors.rs"]
+mod p256_vectors;
+
 fn h(s: &str) -> Vec<u8> {
     hex::decode(s).expect("valid hex")
 }
@@ -259,9 +263,6 @@ mod p256 {
     use crypt_io::Error;
     use crypt_io::sign::{EcdsaP256PublicKey, EcdsaP256SigningKey};
 
-    #[path = "../data/p256_sign_vectors.rs"]
-    mod generated;
-
     /// RFC 6979 A.2.5: the P-256 key.
     const RFC_X: &str = "c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721";
     const RFC_PUBLIC: &str = "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb6\
@@ -330,7 +331,7 @@ mod p256 {
 
     #[test]
     fn independent_rfc6979_vectors() {
-        for (d, public, message, sig) in generated::P256_RFC6979 {
+        for (d, public, message, sig) in super::p256_vectors::P256_RFC6979 {
             let key = EcdsaP256SigningKey::from_bytes(&scalar(d)).unwrap();
             assert_eq!(key.public_key_sec1().as_slice(), h(public), "key {d}");
             let message = h(message);

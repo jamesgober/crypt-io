@@ -47,7 +47,7 @@ Or:
 cargo add crypt-io
 ```
 
-**MSRV:** Rust 1.85 (edition 2024). Older toolchains will not build. With an MSRV-aware resolver (edition 2024 / resolver 3) Cargo picks compatible versions by itself. In a workspace that still uses resolver 2 on Rust 1.85 to 1.87, run `cargo update -p sha2 --precise 0.11.0` (`sha2` 0.11.1 needs 1.88).
+**MSRV:** Rust 1.85 (edition 2024). Older toolchains will not build. One exception: the `sign-p256-pure` feature (1.9.0) needs Rust 1.87. With an MSRV-aware resolver (edition 2024 / resolver 3) Cargo picks compatible versions by itself. In a workspace that still uses resolver 2 on Rust 1.85 to 1.87, run `cargo update -p sha2 --precise 0.11.0` (`sha2` 0.11.1 needs 1.88).
 
 **`no_std`:** since 1.1.0, `default-features = false` builds as `no_std` + `alloc`; add the `getrandom` feature for anything that needs fresh randomness. See [`docs/PLATFORM-NOTES.md`](docs/PLATFORM-NOTES.md#no_std-110).
 
@@ -269,7 +269,7 @@ P-256 signing, for Web Push (VAPID, RFC 8292) and JOSE `ES256`, also with no C c
 
 ```toml
 [dependencies]
-crypt-io = { version = "1.9", features = ["sign-p256-pure"] }
+crypt-io = { version = "1.9", features = ["sign-p256-pure"] }   # needs Rust 1.87
 ```
 
 ```rust,ignore
@@ -290,7 +290,7 @@ let authorization = format!(
 );
 ```
 
-`sign-p256-pure` (1.9.0) adds `EcdsaP256SigningKey` and gives the same `EcdsaP256PublicKey` as `sign-p256`, in pure Rust over the RustCrypto `p256` crate. Signatures are deterministic (RFC 6979), signing is constant time, and the private key is wiped on drop. Keys load from PKCS#8 or the raw 32-byte scalar (a JWK `d`). The checks accept the same keys and signatures as AWS-LC. @P256_SPEED@ If `sign-p256` is also on, AWS-LC checks and the pure-Rust code signs.
+`sign-p256-pure` (1.9.0, needs Rust 1.87) adds `EcdsaP256SigningKey` and gives the same `EcdsaP256PublicKey` as `sign-p256`, in pure Rust over the RustCrypto `p256` crate. Signatures are deterministic (RFC 6979), signing is constant time, and the private key is wiped on drop. Keys load from PKCS#8 or the raw 32-byte scalar (a JWK `d`). The checks accept the same keys and signatures as AWS-LC. With `std` it signs in about 42 µs on Linux and Windows x86-64 and checks in about 120 µs (AWS-LC checks in 28 µs). If `sign-p256` is also on, AWS-LC checks and the pure-Rust code signs.
 
 ### One-time passwords (opt-in, 1.5.0)
 

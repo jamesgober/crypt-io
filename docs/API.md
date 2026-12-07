@@ -165,7 +165,7 @@ surface. Defaults give the full toolkit.
 | `sign-ed25519-pure` |  | 1.8.0. The same [`sign::Ed25519SigningKey`](#ed25519signingkey) and [`sign::Ed25519PublicKey`](#ed25519publickey) in pure Rust (`ed25519-dalek`): no C compiler (static musl builds), no `std`, same answers as `sign-ed25519`. If both are on, AWS-LC is used. |
 | `sign-rsa` |  | 1.3.0. [`sign::RsaSigningKey`](#rsasigningkey) (PKCS#1 v1.5, SHA-256, 2048 to 8192 bits); 1.4.0 [`sign::RsaPublicKey`](#rsapublickey). Same cost as `sign-ed25519`. |
 | `sign-p256` |  | 1.5.0. [`sign::EcdsaP256PublicKey`](#ecdsap256publickey) (verify only) and the `ES256` case of [`sign::CosePublicKey`](#cosepublickey). Same cost as `sign-ed25519`. |
-| `sign-p256-pure` |  | 1.9.0. [`sign::EcdsaP256SigningKey`](#ecdsap256signingkey) (RFC 6979 deterministic signing, PKCS#8, for Web Push VAPID and JOSE `ES256`), and the same [`sign::EcdsaP256PublicKey`](#ecdsap256publickey) and `ES256` COSE case as `sign-p256`, in pure Rust (`p256`): no C compiler, no `std`, same answers as `sign-p256`. |
+| `sign-p256-pure` |  | 1.9.0, needs Rust 1.87. [`sign::EcdsaP256SigningKey`](#ecdsap256signingkey) (RFC 6979 deterministic signing, PKCS#8, for Web Push VAPID and JOSE `ES256`), and the same [`sign::EcdsaP256PublicKey`](#ecdsap256publickey) and `ES256` COSE case as `sign-p256`, in pure Rust (`p256`): no C compiler, no `std`, same answers as `sign-p256`. |
 | `sign-all` |  | 1.3.0. Every signature feature (`sign-ed25519`, `sign-rsa`, and since 1.5.0 `sign-p256`). |
 | `otp` |  | 1.5.0. [`otp`](#otp-module): HOTP, TOTP, legacy HMAC-SHA1. Pure Rust since 1.7.0 (crypt-io's HMAC over `sha1`); 1.5 and 1.6 used AWS-LC. Turns on `std`. |
 | `prebuilt-nasm` |  | 1.3.0. Windows x86-64 without NASM: use the assembled objects shipped with `aws-lc-sys`. Does nothing without a feature that pulls AWS-LC (`sign-*`, `aead-aws-lc`). |
@@ -2348,7 +2348,8 @@ impl EcdsaP256SigningKey {
 pub const P256_SCALAR_LEN: usize = 32;
 ```
 
-New in 1.9.0. ECDSA P-256 signing with SHA-256, in pure Rust: the
+New in 1.9.0; needs Rust 1.87 (the rest of crypt-io keeps 1.85).
+ECDSA P-256 signing with SHA-256, in pure Rust: the
 `ES256` of a Web Push VAPID token (RFC 8292) and of JOSE / JWT
 (RFC 7518 section 3.4). The signature is the fixed `r || s` form JOSE
 uses; `message` is the data, hashed inside.

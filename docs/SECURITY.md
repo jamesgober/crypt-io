@@ -251,8 +251,11 @@ note in `hash` both explicitly forbid `tag == expected` /
   PKCS#8 follows AWS-LC's rules (crypt-io's own strict DER reader,
   not `ed25519-dalek`'s). With `sign-ed25519` also on, AWS-LC is used.
 - **Pure-Rust P-256 (1.9.0, feature `sign-p256-pure`)** uses the
-  RustCrypto `p256` crate (0.13) for curve arithmetic and `ecdsa`
-  (0.16, `hazmat`) for the sign / verify equations. Nonces are
+  RustCrypto `p256` crate (0.14) for curve arithmetic; the ECDSA
+  equations are crypt-io's own, a dozen lines of FIPS 186-5. `p256`
+  0.14 runs on `crypto-bigint` 0.7.9+ and `ctutils` 0.4.5+, the
+  releases with the constant-time fixes for RUSTSEC-2026-0387 and
+  RUSTSEC-2026-0385, which is why this feature needs Rust 1.87. Nonces are
   RFC 6979 deterministic, computed by crypt-io over its own
   HMAC-SHA256, so signing needs no random source and a bad one cannot
   leak the key; the output matches RFC 6979 appendix A.2.5. Scalar

@@ -36,10 +36,25 @@ jobs:
             ~/.cargo/git
             target
           key: ${{ runner.os }}-${{ matrix.rust }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+      # `sign-p256-pure` needs Rust 1.87 (its `p256` 0.14 needs
+      # `crypto-bigint` 0.7); every other feature keeps 1.85. On 1.85,
+      # "all features" is every feature but that one.
+      - name: Feature list
+        shell: bash
+        run: |
+          if [ "${{ matrix.rust }}" = 1.85.0 ]; then
+            list=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].features | keys[]' | grep -vx 'sign-p256-pure' | paste -sd, -)
+            echo "FEATURES=--features $list" >> "$GITHUB_ENV"
+          else
+            echo "FEATURES=--all-features" >> "$GITHUB_ENV"
+          fi
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --all-targets --all-features -- -D warnings
-      - run: cargo test --all-features
-      - run: cargo doc --no-deps --all-features
+      - run: cargo clippy --all-targets $FEATURES -- -D warnings
+        shell: bash
+      - run: cargo test $FEATURES
+        shell: bash
+      - run: cargo doc --no-deps $FEATURES
+        shell: bash
         env:
           RUSTDOCFLAGS: "-D warnings"
   # The jobs below run on Linux only. Nightly-only jobs clear
@@ -164,6 +179,17 @@ jobs:
       fail-fast: false
       matrix:
         rust: [stable, "1.85.0"]
+        # `sign-p256-pure` needs Rust 1.87: it runs on stable and 1.87.
+        exclude:
+          - rust: "1.85.0"
+            features: "sign-p256-pure"
+          - rust: "1.85.0"
+            features: "sign-p256-pure,std"
+        include:
+          - rust: "1.87.0"
+            features: "sign-p256-pure"
+          - rust: "1.87.0"
+            features: "sign-p256-pure,std"
         features: ["sign-ed25519", "sign-ed25519-pure", "sign-ed25519-pure,std,hash-sha2", "sign-rsa", "sign-p256", "sign-p256-pure", "sign-p256-pure,std", "sign-all,hash-sha2", "otp", "otp,zeroize", "kdf-pbkdf2", "kdf-pbkdf2,zeroize,mac-hmac", "std,aead-chacha20,stream", "std,aead-chacha20,aead-aes-gcm,hash-sha2,mac-hmac,kdf-hkdf,kdf-argon2,stream", "aead-aws-lc,aead-chacha20,aead-aes-gcm,stream,zeroize", "preset-minimal"]
     steps:
       - uses: actions/checkout@v5
@@ -219,8 +245,9 @@ jobs:
           cargo build --target thumbv7em-none-eabihf --no-default-features
           --features sign-ed25519-pure
       # Nor does pure-Rust P-256 signing (no key generation without an
-      # RNG).
-      - run: >-
+      # RNG). It needs Rust 1.87, so not on 1.85.
+      - if: matrix.rust != '1.85.0'
+        run: >-
           cargo build --target thumbv7em-none-eabihf --no-default-features
           --features sign-p256-pure
       # The same set and the no-`zeroize` fallback, tested on the host.
@@ -245,7 +272,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        rust: [stable, "1.85.0"]
+        # `sign-p256-pure` needs Rust 1.87, so its steps skip 1.85.
+        rust: [stable, "1.85.0", "1.87.0"]
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@master
@@ -266,16 +294,24 @@ jobs:
         env:
           CC: "false"
           CC_x86_64_unknown_linux_musl: "false"
-      - run: cargo build --target x86_64-unknown-linux-musl --no-default-features --features sign-p256-pure
+      - if: matrix.rust != '1.85.0'
+        run: cargo build --target x86_64-unknown-linux-musl --no-default-features --features sign-p256-pure
         env:
           CC: "false"
           CC_x86_64_unknown_linux_musl: "false"
-      - run: cargo build --target x86_64-unknown-linux-musl --no-default-features --features sign-p256-pure,sign-ed25519-pure,std
+      - if: matrix.rust != '1.85.0'
+        run: cargo build --target x86_64-unknown-linux-musl --no-default-features --features sign-p256-pure,sign-ed25519-pure,std
         env:
           CC: "false"
           CC_x86_64_unknown_linux_musl: "false"
       # The vectors, run as a static musl binary.
-      - run: >-
+      - if: matrix.rust == '1.85.0'
+        run: >-
+          cargo test --target x86_64-unknown-linux-musl --no-default-features
+          --features sign-ed25519-pure,std,hash-sha2,zeroize
+          --test sign --test verify --test otp_webauthn --test wipe_on_free
+      - if: matrix.rust != '1.85.0'
+        run: >-
           cargo test --target x86_64-unknown-linux-musl --no-default-features
           --features sign-ed25519-pure,sign-p256-pure,std,hash-sha2,zeroize
           --test sign --test verify --test otp_webauthn --test wipe_on_free

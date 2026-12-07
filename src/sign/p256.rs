@@ -4,7 +4,7 @@
 //! Two backends serve [`EcdsaP256PublicKey`]: AWS-LC (`sign-p256`) and
 //! pure Rust over the `RustCrypto` `p256` crate (`sign-p256-pure`). With
 //! both features on, AWS-LC serves it and the pure backend only takes
-//! part in tests. [`EcdsaP256SigningKey`] exists only with
+//! part in tests. `EcdsaP256SigningKey` exists only with
 //! `sign-p256-pure`: its RFC 6979 nonces are crypt-io's own.
 
 use core::fmt;
@@ -14,6 +14,7 @@ use crate::error::{Error, Result};
 #[cfg(feature = "sign-p256")]
 mod aws;
 #[cfg(feature = "sign-p256-pure")]
+#[cfg_attr(feature = "sign-p256", allow(dead_code))]
 mod pure;
 
 #[cfg(feature = "sign-p256")]
@@ -38,7 +39,7 @@ pub const P256_SCALAR_LEN: usize = 32;
 /// Prefer Ed25519 for keys you create; this type exists for keys other
 /// parties choose, above all passkeys, most of which are P-256. To sign
 /// with P-256 (Web Push VAPID, JOSE `ES256`), see
-/// [`EcdsaP256SigningKey`] (`sign-p256-pure`, 1.9.0).
+/// `EcdsaP256SigningKey` (`sign-p256-pure`, 1.9.0).
 ///
 /// The point is checked to be on the curve when the key is parsed, and
 /// the key is parsed once, so each check costs only the verification.
@@ -182,7 +183,7 @@ impl fmt::Debug for EcdsaP256PublicKey {
 /// Signatures check with [`EcdsaP256PublicKey`] on either backend.
 ///
 /// New in 1.9.0. Requires the `sign-p256-pure` feature (pure Rust, no C
-/// compiler, no `std`).
+/// compiler, no `std`), which needs Rust 1.87.
 ///
 /// # Example
 ///
@@ -309,7 +310,13 @@ impl fmt::Debug for Hex {
 /// The AWS-LC and pure-Rust backends against each other (both features
 /// on, as in `--all-features`).
 #[cfg(all(test, feature = "sign-p256", feature = "sign-p256-pure"))]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::too_many_lines)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::too_many_lines,
+    clippy::many_single_char_names,
+    clippy::trivially_copy_pass_by_ref
+)]
 mod cross_backend {
     use super::{aws, pure};
     use alloc::vec::Vec;
@@ -719,9 +726,8 @@ mod cross_backend {
         for (name, der) in &cases {
             let a = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, der).is_ok();
             let p = pure::SigningKey::from_pkcs8_der(der);
-            std::eprintln!("{name:28} aws {a:5} pure {:?}", p.as_ref().err());
             if a != p.is_ok() {
-                differ.push(*name);
+                differ.push((*name, a, p.err()));
             }
         }
         assert!(differ.is_empty(), "backends differ on {differ:?}");

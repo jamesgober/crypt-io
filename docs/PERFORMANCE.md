@@ -473,6 +473,27 @@ default policy accepts) took 0.8 to 0.9 s on the busy machine, about 10
 to 40 times the default parameters in the same run. 1.5.0's default
 ceiling allowed 64 times that much work.
 
+### 1.9.0: pure-Rust P-256
+
+`sign-p256-pure` signing, and its check against `sign-p256` (AWS-LC),
+the same public API: release build, 10,000 operations per round, three
+rounds, 64-byte messages, one key. Rounds agreed within 15%.
+
+| Platform | Operation | pure Rust, `std` | AWS-LC |
+|---|---|---:|---:|
+| Linux x86-64 (WSL2) | sign | 41.6 – 45.4 µs | not offered |
+| Linux x86-64 (WSL2) | check | 120.4 – 128.9 µs | 27.5 – 31.4 µs |
+| Linux x86-64 (WSL2) | `from_bytes` | 37.2 – 38.0 µs | |
+| Windows 11 (MSVC) | sign | 42.2 – 43.8 µs | not offered |
+| Windows 11 (MSVC) | check | 114.8 – 120.3 µs | 27.3 – 29.3 µs |
+| Windows 11 (MSVC) | `from_bytes` | 37.8 – 39.5 µs | |
+
+`std` turns on `p256`'s precomputed base-point tables; without them
+(`no_std`) signing and `from_bytes` take about 120 µs. AWS-LC signs
+with random nonces only, so there is no signing column. Its check is
+about four times faster (assembly), which is why AWS-LC serves the
+checks when both P-256 features are on.
+
 ### 1.8.0: pure-Rust Ed25519
 
 `sign-ed25519-pure` against `sign-ed25519` (AWS-LC), the same public

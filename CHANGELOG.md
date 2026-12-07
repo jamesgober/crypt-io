@@ -44,10 +44,18 @@ Release notes: [`docs/release/v1.9.0.md`](docs/release/v1.9.0.md).
   keys and signatures as `sign-p256`. If `sign-p256` is also on,
   AWS-LC checks and the pure-Rust code signs (AWS-LC's ECDSA signing
   uses random nonces).
-- New optional dependencies: `p256` 0.13 and `ecdsa` 0.16 (RustCrypto,
-  Rust 1.85; no `hmac` or `rfc6979` crate). RFC 6979, the PKCS#8 reader
-  and writer and the SPKI reader are crypt-io's own.
-- @P256_SPEED@
+- New optional dependency: `p256` 0.14 (RustCrypto, curve arithmetic
+  only). The ECDSA equations, RFC 6979, the PKCS#8 reader and writer and
+  the SPKI reader are crypt-io's own; no `ecdsa`, `rfc6979` or `hmac`
+  crate.
+- **`sign-p256-pure` needs Rust 1.87.** `p256` 0.14 needs
+  `crypto-bigint` 0.7.9 or later, the first releases without the timing
+  issues of RUSTSEC-2026-0387. Every other feature still builds on
+  Rust 1.85, and the crate's MSRV stays 1.85.
+- With `std`, signing takes about 42 µs on Linux and Windows x86-64
+  (`std` turns on `p256`'s precomputed base-point tables; without them
+  about 120 µs). The pure-Rust check takes about 120 µs, against 28 µs
+  on AWS-LC, so with both P-256 features on, AWS-LC does the checks.
 
 ### Tests
 
@@ -70,7 +78,7 @@ Release notes: [`docs/release/v1.9.0.md`](docs/release/v1.9.0.md).
   wiped.
 - A new fuzz target, `p256_pkcs8`, checks crypt-io's PKCS#8 reader
   against AWS-LC's on every input, then the round trip and a signature.
-- CI runs the `sign-p256-pure` feature sets on stable and 1.85, builds
+- CI runs the `sign-p256-pure` feature sets on stable and 1.87, builds
   it for `x86_64-unknown-linux-musl` with `CC=false` and for
   `thumbv7em-none-eabihf`, and runs the signature tests as a static
   musl binary.

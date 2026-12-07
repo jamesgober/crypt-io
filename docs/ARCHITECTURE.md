@@ -181,19 +181,24 @@ P-256 follows the same pattern (1.9.0): `p256/aws.rs` checks, and
 `p256/pure.rs` checks and signs. `EcdsaP256PublicKey` uses AWS-LC if
 `sign-p256` is on, otherwise pure; `EcdsaP256SigningKey` always uses
 the pure backend, because AWS-LC's ECDSA signing draws a random nonce
-and crypt-io signs deterministically. From the RustCrypto crates
-crypt-io takes only the curve arithmetic and the `ecdsa` hazmat
-sign / verify equations. The rest is its own: RFC 6979 nonces over
-`hmac_core`'s HMAC-SHA256 (no `rfc6979` or `hmac` crate), the strict
-DER signature reader, and the SPKI and PKCS#8 readers and the PKCS#8
-writer, all matched to AWS-LC (what it accepts, what it refuses) by
-differential tests in `p256.rs` and the `p256_pkcs8` fuzz target.
+and crypt-io signs deterministically. From RustCrypto crypt-io takes
+only the curve arithmetic (`p256`). The rest is its own: the ECDSA
+sign and verify equations (FIPS 186-5 section 6.4), RFC 6979 nonces
+over `hmac_core`'s HMAC-SHA256, the strict DER signature reader, and
+the SPKI and PKCS#8 readers and the PKCS#8 writer, all matched to
+AWS-LC (what it accepts, what it refuses) by differential tests in
+`p256.rs` and the `p256_pkcs8` fuzz target. The `ecdsa` crate is not
+used: in 0.17 its low-level functions come only with its `rfc6979`
+dependency, which pulls the `hmac` crate.
 
-It uses the 0.13 generation (`p256` 0.13, `ecdsa` 0.16,
-`elliptic-curve` 0.13, `crypto-bigint` 0.5) on purpose. The 0.14
-generation needs `crypto-bigint` 0.7.9 or later (Rust 1.87, above
-crypt-io's 1.85 MSRV) and brings `ctutils`, and its `rfc6979` pulls the
-`hmac` crate; the 0.13 generation has none of that and builds on 1.85.
+**This feature needs Rust 1.87**; the rest of crypt-io keeps 1.85. It
+uses `p256` 0.14 on purpose. `p256` 0.13 builds on 1.85 but sits on
+`crypto-bigint` 0.5, which RUSTSEC-2026-0387 flags for timing leaks in
+operations meant to be constant time, with fixes only from 0.7.6.
+`p256` 0.14 uses `crypto-bigint` 0.7.9 or later and `ctutils` 0.4.5
+or later (both carry the constant-time fixes, both need Rust 1.87).
+CI builds every other feature on 1.85 and this one on 1.87 and
+stable.
 
 ### `stream/` — chunked AEAD for data that doesn't fit in memory
 
@@ -303,8 +308,7 @@ Every dependency is a deliberate choice. The full list:
 | `mod-rand` *(with `std`)* | Portfolio CSPRNG (Tier 3 = OS-backed). |
 | `getrandom` *(opt)* | OS CSPRNG for `no_std` builds, or in place of `mod-rand`. |
 | `aws-lc-rs` *(opt, `sign-*`, `aead-aws-lc`)* | Signatures and (1.6.0, `aead-aws-lc`) the faster AEAD engine (AWS-LC, the backend tls-net uses). Default features off; `aws-lc-sys` on, plus `ring-io` (pure Rust, `untrusted`) for `sign-rsa` so the modulus size is exact. Rust 1.71. Needs a C compiler, and NASM or `prebuilt-nasm` on Windows x86-64. |
-| `p256` *(opt, `sign-p256-pure`)* | P-256 field and scalar arithmetic in pure Rust (1.9.0), RustCrypto 0.13 generation (see the `sign/` section for why). Default features off; `arithmetic` on. No C, no `std`. |
-| `ecdsa` *(opt, `sign-p256-pure`)* | The ECDSA sign and verify equations (`hazmat`), 0.16. Default features off; `arithmetic` and `hazmat` on, so neither `rfc6979` nor `hmac` is pulled in. Brings `digest` 0.10 beside `sha2`'s 0.11 (only the trait, unused for hashing). |
+| `p256` *(opt, `sign-p256-pure`)* | P-256 field and scalar arithmetic in pure Rust (1.9.0), 0.14, over `crypto-bigint` 0.7 and `ctutils`; Rust 1.87 (see the `sign/` section for why). Default features off; `arithmetic` on, so no `ecdsa`, `rfc6979` or `hmac`. No C, no `std`. |
 | `ed25519-dalek` *(opt, `sign-ed25519-pure`)* | Ed25519 in pure Rust (1.8.0), over `curve25519-dalek`. Default features off; `fast` (precomputed tables) and `zeroize` (key wiped on drop) on. No C, no `std`; Rust 1.85. Its `pkcs8` feature is not used. |
 | `zeroize` *(opt)* | Volatile writes for `wipe` / `wipe_vec`; wiping of the stream types' key copy and buffer, the BLAKE3 keyed MAC state and `_into` failure buffers; enables upstream `zeroize` in `aes`, `aes-gcm`, `sha2`, `argon2`, `blake3` (default on). |
 
