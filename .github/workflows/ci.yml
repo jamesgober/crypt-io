@@ -137,6 +137,7 @@ jobs:
       - run: cargo build --no-default-features --features aead-aws-lc,aead-chacha20,aead-aes-gcm
       - run: cargo build --no-default-features --features sign-ed25519-pure
       - run: cargo build --no-default-features --features sign-p256-pure,std
+      - run: cargo build --no-default-features --features aead-aes-gcm-siv
 
   docs-features:
     name: Docs (partial feature sets)
@@ -167,6 +168,7 @@ jobs:
       - run: cargo doc --no-deps --no-default-features --features sign-p256-pure
       - run: cargo doc --no-deps --no-default-features --features otp
       - run: cargo doc --no-deps --no-default-features --features aead-aws-lc,aead-aes-gcm,stream
+      - run: cargo doc --no-deps --no-default-features --features aead-aes-gcm-siv
 
   # Feature sets on their own: catches a `cfg` that only holds because
   # another feature happens to be on in `--all-features`. 1.6.0 adds a
@@ -190,7 +192,7 @@ jobs:
             features: "sign-p256-pure"
           - rust: "1.87.0"
             features: "sign-p256-pure,std"
-        features: ["sign-ed25519", "sign-ed25519-pure", "sign-ed25519-pure,std,hash-sha2", "sign-rsa", "sign-p256", "sign-p256-pure", "sign-p256-pure,std", "sign-all,hash-sha2", "otp", "otp,zeroize", "kdf-pbkdf2", "kdf-pbkdf2,zeroize,mac-hmac", "std,aead-chacha20,stream", "std,aead-chacha20,aead-aes-gcm,hash-sha2,mac-hmac,kdf-hkdf,kdf-argon2,stream", "aead-aws-lc,aead-chacha20,aead-aes-gcm,stream,zeroize", "preset-minimal"]
+        features: ["sign-ed25519", "sign-ed25519-pure", "sign-ed25519-pure,std,hash-sha2", "sign-rsa", "sign-p256", "sign-p256-pure", "sign-p256-pure,std", "sign-all,hash-sha2", "otp", "otp,zeroize", "kdf-pbkdf2", "kdf-pbkdf2,zeroize,mac-hmac", "std,aead-chacha20,stream", "std,aead-chacha20,aead-aes-gcm,hash-sha2,mac-hmac,kdf-hkdf,kdf-argon2,stream", "aead-aws-lc,aead-chacha20,aead-aes-gcm,stream,zeroize", "aead-aes-gcm-siv", "std,aead-aes-gcm-siv", "preset-minimal"]
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@master
@@ -234,7 +236,11 @@ jobs:
       # Everything except the random-dependent APIs: no RNG at all.
       - run: >-
           cargo build --target thumbv7em-none-eabihf --no-default-features
-          --features aead-chacha20,aead-aes-gcm,hash-blake3,hash-sha2,mac-hmac,mac-blake3,kdf-hkdf,kdf-argon2,kdf-pbkdf2,stream,zeroize
+          --features aead-chacha20,aead-aes-gcm,aead-aes-gcm-siv,hash-blake3,hash-sha2,mac-hmac,mac-blake3,kdf-hkdf,kdf-argon2,kdf-pbkdf2,stream,zeroize
+      # AES-256-GCM-SIV on its own: no RNG, no other cipher.
+      - run: >-
+          cargo build --target thumbv7em-none-eabihf --no-default-features
+          --features aead-aes-gcm-siv
       # The smallest no_std set a downstream crate uses for `wipe` plus
       # the keyed BLAKE3 MAC.
       - run: >-
@@ -337,7 +343,7 @@ jobs:
       - run: >-
           cargo miri test --features preset-all --lib --
           wipe:: stream:: aead::tests::round_trip_short aead::tests::tampered
-          aead::aes_gcm_tests::round_trip_short kdf::pbkdf2_impl::
+          aead::aes_gcm_tests::round_trip_short kdf::pbkdf2_impl:: aead::gcm_siv::
       - run: >-
           cargo miri test --features preset-all --test regressions --test kat --
           --skip update_and_update_into_agree
@@ -364,6 +370,30 @@ jobs:
         run: >-
           cargo test --release --lib --no-default-features --features sign-p256-pure --
           --ignored --nocapture --test-threads 1 p256_timing
+
+  # AES-256-GCM-SIV must give the same bytes on every backend. The
+  # Check job runs tests/aes_gcm_siv.rs with the hardware AES and
+  # POLYVAL paths (x86_64 on Linux and Windows, aarch64 on macOS); this
+  # job runs it again with them compiled out. The chained test is
+  # pinned to one value, so every run must agree.
+  gcm-siv-soft:
+    name: AES-256-GCM-SIV, software backend
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        rust: [stable, "1.85.0"]
+    env:
+      RUSTFLAGS: "-D warnings --cfg aes_force_soft --cfg polyval_force_soft"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust }}
+      - run: cargo test --no-default-features --features aead-aes-gcm-siv --lib --test aes_gcm_siv
+      # The same messages against AWS-LC.
+      - run: cargo test --no-default-features --features aead-aes-gcm-siv,aead-aws-lc --test aes_gcm_siv
 
   fuzz-build:
     name: Fuzz targets build

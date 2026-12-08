@@ -1,6 +1,6 @@
 [package]
 name = "crypt-io"
-version = "1.10.0"
+version = "1.11.0"
 edition = "2024"
 rust-version = "1.85"
 readme = "README.md"
@@ -10,7 +10,7 @@ authors = [
     "James Gober <me@jamesgober.com>"
 ]
 
-description = "AEAD encryption (ChaCha20-Poly1305, AES-256-GCM), hashing (BLAKE3, SHA-2), MAC (HMAC, BLAKE3 keyed), KDF (HKDF, Argon2id, PBKDF2) and opt-in signatures and checks (Ed25519, RSA, ECDSA P-256, WebAuthn COSE keys) plus HOTP/TOTP for Rust. Algorithm-agile. RustCrypto-backed primitives with REPS discipline. Simple API. Sub-microsecond throughput."
+description = "AEAD encryption (ChaCha20-Poly1305, AES-256-GCM, AES-256-GCM-SIV), hashing (BLAKE3, SHA-2), MAC (HMAC, BLAKE3 keyed), KDF (HKDF, Argon2id, PBKDF2) and opt-in signatures and checks (Ed25519, RSA, ECDSA P-256, WebAuthn COSE keys) plus HOTP/TOTP for Rust. Algorithm-agile. RustCrypto-backed primitives with REPS discipline. Simple API. Sub-microsecond throughput."
 
 # 5 keywords for search optimization
 keywords = [
@@ -89,7 +89,11 @@ zeroize = [
 # AEAD encryption algorithms
 aead-chacha20 = ["dep:chacha20poly1305"]  # ChaCha20-Poly1305 and XChaCha20-Poly1305 (default)
 aead-aes-gcm = ["dep:aes-gcm", "dep:aes"] # AES-256-GCM (hw-accel)
-aead-all = ["aead-chacha20", "aead-aes-gcm"]
+# AES-256-GCM-SIV (RFC 8452): deterministic, nonce-misuse-resistant.
+# Pure Rust, hardware AES/POLYVAL when the CPU has it. Turns on
+# `zeroize` so the key schedule is wiped when the handle is dropped.
+aead-aes-gcm-siv = ["dep:aes-gcm-siv", "dep:aes", "zeroize"]
+aead-all = ["aead-chacha20", "aead-aes-gcm", "aead-aes-gcm-siv"]
 # Run ChaCha20-Poly1305 and AES-256-GCM through AWS-LC instead of
 # RustCrypto (1.6.0): about twice the throughput from 1 KiB up, the same
 # bytes on the wire (both implement RFC 8439 and SP 800-38D; pinned by
@@ -172,6 +176,9 @@ chacha20poly1305 = { version = "0.10", optional = true, default-features = false
 # 0.10.3 is the first release that verifies the tag before decrypting
 # in place (RUSTSEC-2023-0096).
 aes-gcm = { version = "0.10.3", optional = true, default-features = false, features = ["aes", "alloc"] }
+# AES-256-GCM-SIV. 0.11.1 is the first release that re-encrypts the
+# buffer when the tag check fails (RUSTSEC-2023-0096).
+aes-gcm-siv = { version = "0.11.1", optional = true, default-features = false, features = ["aes"] }
 # Direct dependency only so the `zeroize` feature can turn on
 # `aes/zeroize` (wipes the AES round keys when a cipher is dropped).
 aes = { version = "0.8.4", optional = true, default-features = false }

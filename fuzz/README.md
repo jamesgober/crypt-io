@@ -1,6 +1,6 @@
 # crypt-io fuzz harness
 
-Twelve `cargo-fuzz` targets covering every algorithm in `crypt-io`,
+Fourteen `cargo-fuzz` targets covering every algorithm in `crypt-io`,
 the streaming frame format and the key parsers. Each target is a libfuzzer
 harness that exercises the public API with arbitrary input bytes
 and asserts only that the library never panics, never enters an
@@ -12,6 +12,7 @@ infinite loop, and never produces an unrecoverable failure.
 |---|---|---|
 | `aead_decrypt` | `Crypt::decrypt` / `decrypt_with_aad` | Panic on malformed ciphertext, wrong-length key |
 | `aead_encrypt` | `Crypt::encrypt` round-trip | Encrypt-but-decrypt-fails (algorithm dispatch bug) |
+| `aes_gcm_siv` | `aead::AesGcmSiv` against AWS-LC's AES-256-GCM-SIV: hostile input, real messages, bit flips, cuts | Bytes that differ from AWS-LC, one side accepting what the other refuses, a tampered message opening, output left behind on error |
 | `hash_blake3` | `hash::blake3` + XOF + `Blake3Hasher` | Streaming-vs-one-shot divergence |
 | `hash_sha2` | `hash::sha256` / `sha512` + streamers | Same |
 | `mac` | All three MACs + compute + verify + streaming | Tag mismatch, panic on wrong-length input |

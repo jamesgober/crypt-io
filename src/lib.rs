@@ -2,7 +2,8 @@
 //!
 //! ENCRYPTION SUITE FOR RUST
 //!
-//! AEAD encryption (ChaCha20-Poly1305, XChaCha20-Poly1305, AES-256-GCM), hashing (BLAKE3, SHA-2), MAC
+//! AEAD encryption (ChaCha20-Poly1305, XChaCha20-Poly1305, AES-256-GCM, and deterministic
+//! AES-256-GCM-SIV behind a feature), hashing (BLAKE3, SHA-2), MAC
 //! (HMAC, BLAKE3 keyed), KDF (HKDF, Argon2id, PBKDF2) and, behind features, signatures
 //! (Ed25519, RSA PKCS#1 v1.5, ECDSA P-256 checks), WebAuthn COSE keys and one-time
 //! passwords (HOTP, TOTP). Algorithm-agile. RustCrypto-backed primitives, with an optional
@@ -149,7 +150,11 @@ mod tag;
 
 mod wipe;
 
-#[cfg(any(feature = "aead-chacha20", feature = "aead-aes-gcm"))]
+#[cfg(any(
+    feature = "aead-chacha20",
+    feature = "aead-aes-gcm",
+    feature = "aead-aes-gcm-siv"
+))]
 pub mod aead;
 
 #[cfg(any(feature = "hash-blake3", feature = "hash-sha2"))]

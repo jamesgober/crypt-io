@@ -230,6 +230,22 @@ reader.read_exact(&mut part)?;
 
 `StreamReader` decrypts only the chunks a read lands in, so serving a byte range costs one or two chunks, not the whole file. It works on any stream, with the same guarantees: a chunk only opens at its own position, and a file that was cut short or padded fails when the reader is opened. `ChunkDecryptor` does the same one chunk at a time without `std`, and `stream::plaintext_len` gives the plaintext length from the file length alone.
 
+### Same input, same bytes: AES-256-GCM-SIV (1.11.0)
+
+```rust
+use crypt_io::aead::AesGcmSiv;                 // feature `aead-aes-gcm-siv`
+
+let siv = AesGcmSiv::new(&[0x42; 32]);
+let nonce = [0u8; 12];                         // yours to pick, e.g. from a record id
+let sealed = siv.seal(&nonce, b"record 17", b"audit entry")?;
+assert_eq!(sealed, siv.seal(&nonce, b"record 17", b"audit entry")?);
+let entry = siv.open(&nonce, b"record 17", &sealed)?;
+assert_eq!(&entry[..], b"audit entry");
+# Ok::<(), crypt_io::Error>(())
+```
+
+AES-256-GCM-SIV ([RFC 8452](https://datatracker.ietf.org/doc/html/rfc8452)) takes the nonce from you, and the same key, nonce, associated data and plaintext give the same bytes on every machine. Use it when several places must produce identical ciphertext (replicas, a replayed log), or when nonces can repeat (ids reused after a restore from backup): a repeated nonce only shows whether two messages were equal, it does not expose the key or the plaintext. The output is plain RFC 8452, `ciphertext || tag`, and stays that way for all of 1.x. Pure Rust, AES-NI / ARMv8 when the CPU has them, and no `std` or random source needed.
+
 ### Wiping secrets
 
 ```rust
@@ -342,7 +358,7 @@ See [`docs/API.md`](docs/API.md) for the full reference.
 - **Symmetric crypto first,** done well; signatures behind opt-in features.
 - **No reinvention.** Primitives come from RustCrypto and BLAKE3 (battle-tested, widely audited), and from AWS-LC and `ed25519-dalek` for the opt-in signatures.
 - **Simple API.** Encrypt in two lines. Hash in one. The easy path is the secure path.
-- **Algorithm agility.** ChaCha20-Poly1305 by default, AES-256-GCM when you want hardware acceleration, XChaCha20-Poly1305 for very high message counts. Same `Crypt` API either way.
+- **Algorithm agility.** ChaCha20-Poly1305 by default, AES-256-GCM when you want hardware acceleration, XChaCha20-Poly1305 for very high message counts. Same `Crypt` API either way. AES-256-GCM-SIV (opt-in) when the same input must give the same bytes.
 - **Constant-time discipline.** MAC checks use upstream constant-time comparators, never `==`, and `Tag` makes `==` constant-time when you compare tags yourself.
 - **Hash ≠ MAC.** `Blake3Hasher` has no `with_key`. The only way to produce a keyed tag is through the `mac` module. This separation is deliberate.
 - **Redaction-clean errors.** No variant of `Error` ever contains key material, plaintext, ciphertext, nonces, or tag bytes.
@@ -411,7 +427,7 @@ Reproduce: `cargo bench --all-features` (numbers vary by hardware — see PERFOR
 - [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) — measured throughput, contract-check matrix, parameter-choice guidance.
 - [`docs/FILE_FORMAT.md`](docs/FILE_FORMAT.md) — stream (v1, v2) and sealed wire format specs, with test vectors.
 - [`CHANGELOG.md`](CHANGELOG.md) — per-version Added / Changed / Security entries.
-- [`docs/release/`](docs/release) — per-release notes (`v0.2.0.md`, `v0.3.0.md`, …, `v1.10.0.md`).
+- [`docs/release/`](docs/release) — per-release notes (`v0.2.0.md`, `v0.3.0.md`, …, `v1.11.0.md`).
 
 <hr>
 

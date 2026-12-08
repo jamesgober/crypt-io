@@ -52,6 +52,7 @@
     - [`Algorithm::nonce_len`](#algorithmnonce_len)
     - [`Algorithm::tag_len`](#algorithmtag_len)
   - [Choosing an algorithm](#choosing-an-algorithm)
+  - [`AesGcmSiv` (deterministic AEAD, 1.11.0)](#aesgcmsiv)
   - [`hash` module](#hash-module)
     - [`hash::blake3`](#hashblake3)
     - [`hash::blake3_long`](#hashblake3_long) / `blake3_long_into`
@@ -123,7 +124,7 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-crypt-io = "1.10"
+crypt-io = "1.11"
 ```
 
 ### Install via terminal
@@ -152,7 +153,8 @@ surface. Defaults give the full toolkit.
 | `zeroize` | ✅ | Wipes the stream types' key copy and buffer on drop, the BLAKE3 keyed MAC state on drop, and `_into` buffers on failure with volatile writes; also enables the upstream `zeroize` support in `aes` (round keys), `aes-gcm`, `sha2` (hash and HMAC state), `argon2` and `blake3`. Provides `generate_key`, `decrypt_zeroizing` and the `Zeroizing` re-export. [`wipe` / `wipe_vec`](#wipe--wipe_vec) are always available; this feature makes their writes volatile. |
 | `aead-chacha20` | ✅ | ChaCha20-Poly1305 and XChaCha20-Poly1305 + [`Crypt::new`](#cryptnew). |
 | `aead-aes-gcm` | ✅ | AES-256-GCM backend + [`Crypt::aes_256_gcm`](#cryptaes_256_gcm). |
-| `aead-all` |  | Both AEADs (already in the 0.3.0+ default). |
+| `aead-aes-gcm-siv` |  | 1.11.0. AES-256-GCM-SIV (RFC 8452) through [`AesGcmSiv`](#aesgcmsiv): you pick the nonce, the same input gives the same bytes, and a repeated nonce is safe. Pure Rust; turns on `zeroize`; works without `std`. |
+| `aead-all` |  | All three AEAD features (`aead-aes-gcm-siv` joined in 1.11.0). |
 | `aead-aws-lc` |  | 1.6.0. Run ChaCha20-Poly1305 and AES-256-GCM on AWS-LC (XChaCha20-Poly1305 stays on RustCrypto). Same bytes on the wire, faster (see [`PERFORMANCE.md`](PERFORMANCE.md#160-aws-lc-aead-backend-and-keyedcrypt)); needs `std`, a C compiler, and on Windows x86-64 NASM or `prebuilt-nasm`. The `aead-chacha20` / `aead-aes-gcm` features still choose which algorithms exist. |
 | `hash-blake3` | ✅ | BLAKE3 hashing + [`Blake3Hasher`](#blake3hasher) + XOF. |
 | `hash-sha2` | ✅ | SHA-256 + SHA-512 hashing + matching streaming hashers. |
@@ -738,6 +740,7 @@ not about cryptographic strength.
 | A target without hardware AES (older ARM, embedded, RISC-V) | `ChaCha20Poly1305` |
 | More than 2^32 messages under one key | `XChaCha20Poly1305` |
 | Constant-time guarantee without depending on hardware AES | `ChaCha20Poly1305` |
+| The same bytes for the same input, or nonces that may repeat | [`AesGcmSiv`](#aesgcmsiv) (AES-256-GCM-SIV) |
 
 The hardware-acceleration dispatch is handled by the upstream
 `aes-gcm` crate at runtime — no `cfg` gates required on the
@@ -748,6 +751,82 @@ consumer side.
 > to the correct algorithm on decrypt is the caller's
 > responsibility — keep an external association (algorithm-id,
 > key-id, or both) alongside the buffer.
+
+<a href="#top">↑ TOP</a>
+
+---
+
+### `AesGcmSiv`
+
+```rust
+pub struct AesGcmSiv { /* key schedule */ }
+
+impl AesGcmSiv {
+    pub fn new(key: &[u8; 32]) -> Self;
+    pub fn seal(&self, nonce: &[u8; 12], aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>>;
+    pub fn seal_into(&self, nonce: &[u8; 12], aad: &[u8], plaintext: &[u8], out: &mut Vec<u8>) -> Result<()>;
+    pub fn open(&self, nonce: &[u8; 12], aad: &[u8], sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>>;
+    pub fn open_into(&self, nonce: &[u8; 12], aad: &[u8], sealed: &[u8], out: &mut Vec<u8>) -> Result<()>;
+}
+```
+
+New in 1.11.0, feature `aead-aes-gcm-siv`. AES-256-GCM-SIV as
+specified in [RFC 8452](https://datatracker.ietf.org/doc/html/rfc8452),
+in `crypt_io::aead`.
+
+Unlike [`Crypt`](#crypt), you supply the nonce, and the output depends
+only on the key, nonce, associated data and plaintext: the same input
+gives the same bytes on every machine, every CPU and every run. That
+is what you want when several places must produce identical
+ciphertext (a primary and its replicas sealing the same record, a log
+that is replayed) or when nonces can repeat (ids reused after a restore
+from backup). A repeated nonce only reveals whether two whole messages,
+associated data included, were equal. It does not expose the key, the
+authentication key or any plaintext, which it would with AES-GCM or
+ChaCha20-Poly1305. Where nonces can be unique, keep them unique: then
+nothing at all is revealed.
+
+**Format.** Exactly RFC 8452: `ciphertext || tag`, the ciphertext as
+long as the plaintext, then a 16-byte tag. No header, version byte or
+nonce; store or derive the nonce yourself. Frozen for 1.x.
+
+**Behaviour.**
+
+- `new` schedules the key once; reuse the handle. The key schedule is
+  wiped when the handle is dropped, and `Debug` never shows it.
+- `seal_into` and `open_into` append to `out` and keep what is
+  already there.
+- `open` returns the plaintext in [`Zeroizing`](#cargo-features), so it
+  is wiped when dropped.
+- On any failure `open_into` leaves the contents of `out` as they were
+  (its capacity may have grown) and no plaintext behind.
+- The tag is checked in constant time.
+- Pure Rust. AES-NI + CLMUL on x86 / x86_64 and the ARMv8 crypto
+  extensions on aarch64 are used when present; every path gives the
+  same bytes. Needs no `std` and no random source.
+
+**Errors.**
+
+| Error | When |
+|---|---|
+| `Error::InvalidCiphertext` | `open*`: input shorter than the 16-byte tag. |
+| `Error::AuthenticationFailed` | `open*`: wrong key, nonce or associated data, or a changed, cut or extended input. |
+| `Error::LimitExceeded` | `seal*`: plaintext or associated data longer than 2^36 bytes (the RFC limit). |
+
+```rust
+use crypt_io::aead::AesGcmSiv;
+
+let siv = AesGcmSiv::new(&[0x42; 32]);
+let nonce = [7u8; 12];
+
+let sealed = siv.seal(&nonce, b"record 17", b"audit entry")?;
+assert_eq!(sealed.len(), b"audit entry".len() + 16);
+assert_eq!(sealed, siv.seal(&nonce, b"record 17", b"audit entry")?);
+
+let entry = siv.open(&nonce, b"record 17", &sealed)?;
+assert_eq!(&entry[..], b"audit entry");
+# Ok::<(), crypt_io::Error>(())
+```
 
 <a href="#top">↑ TOP</a>
 
@@ -2730,6 +2809,8 @@ From `crypt_io::aead`:
 | `KEY_LEN` | `32` | Required key length for every AEAD. |
 | `SEALED_HEADER_LEN` | `2` | Header bytes of the sealed format (1.1.0). |
 | `SEALED_VERSION` | `0x01` | Version byte of the sealed format (1.1.0). |
+| `AES_GCM_SIV_NONCE_LEN` | `12` | Bytes of nonce AES-256-GCM-SIV takes (1.11.0, `aead-aes-gcm-siv`). |
+| `AES_GCM_SIV_TAG_LEN` | `16` | Bytes of tag AES-256-GCM-SIV appends (1.11.0, `aead-aes-gcm-siv`). |
 
 From `crypt_io::hash`:
 

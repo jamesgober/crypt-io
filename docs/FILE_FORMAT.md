@@ -338,6 +338,16 @@ so the two header bytes are authenticated. `open` reads the
 algorithm byte (values as in the table above) to pick the cipher; an
 unknown version or algorithm byte is `Error::InvalidCiphertext`.
 
+**AES-256-GCM-SIV** (`AesGcmSiv::seal*` / `open*`, new in 1.11.0):
+
+```text
+ciphertext (same length as the plaintext) || tag (16 B)
+```
+
+Exactly the RFC 8452 output, with no header, version, algorithm byte
+or nonce: the caller supplies the 12-byte nonce and stores or derives
+it. Any RFC 8452 implementation reads it.
+
 <hr>
 
 ## Compatibility commitments
@@ -352,8 +362,8 @@ unknown version or algorithm byte is `Error::InvalidCiphertext`.
   algorithm byte")`.
 - The v2 reserved bytes must be zero, so a future v2 writer cannot
   give them meaning that v2 readers would ignore.
-- The 1.0 single-shot format and the sealed format v1 are frozen
-  for 1.x.
+- The 1.0 single-shot format, the sealed format v1 and the
+  AES-256-GCM-SIV output are frozen for 1.x.
 
 <hr>
 
