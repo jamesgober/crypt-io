@@ -117,8 +117,10 @@ impl Layout {
 /// The result is only as trustworthy as `stream_len`. A stream that
 /// was cut short or padded reports a different length here, and the
 /// difference only shows up as an authentication failure when its
-/// final chunk is opened. `StreamReader::new` (with `std`) opens the
-/// final chunk before it reports a length.
+/// final chunk is opened. The length of a stored file proves nothing
+/// (anyone who can cut or pad the file sets it), so open the final
+/// chunk with [`ChunkDecryptor`] before sending this length or any
+/// bytes, as `StreamReader::new` (with `std`) does.
 ///
 /// # Errors
 ///
@@ -160,13 +162,14 @@ pub fn plaintext_len(header: &[u8], stream_len: u64) -> Result<u64> {
 /// Every opened chunk is authentic and belongs at index `i` of this
 /// stream: bytes from another position, another stream or another key
 /// fail with [`Error::AuthenticationFailed`]. The stream length is not
-/// authenticated until the final chunk opens, so if the length came
-/// from an untrusted source, open the final chunk before relying on
-/// [`plaintext_len`](Self::plaintext_len). `StreamReader` (with `std`)
-/// does this for you.
+/// authenticated until the final chunk opens. The length of a stored
+/// file counts as untrusted (anyone who can cut or pad the file sets
+/// it), so open the final chunk (index `chunk_count() - 1`) before
+/// relying on [`plaintext_len`](Self::plaintext_len) or sending any
+/// plaintext. `StreamReader` (with `std`) does this for you.
 ///
-/// The key schedule is wiped on drop, and `Debug` never shows key
-/// material.
+/// With the `zeroize` feature (on by default) the key schedule is wiped
+/// on drop. `Debug` never shows key material.
 ///
 /// # Example
 ///
@@ -327,7 +330,9 @@ impl ChunkDecryptor {
 
     /// Decrypt chunk `index` from its bytes (exactly the
     /// [`chunk_range`](Self::chunk_range) of the stream) and return its
-    /// plaintext.
+    /// plaintext. The returned `Vec` is yours to wipe; to have it wiped
+    /// on drop, use [`open_chunk_into`](Self::open_chunk_into) with a
+    /// `Zeroizing<Vec<u8>>`.
     ///
     /// # Errors
     ///
@@ -353,9 +358,7 @@ impl ChunkDecryptor {
     ///
     /// As [`open_chunk`](Self::open_chunk).
     pub fn open_chunk_into(&self, index: u64, chunk: &[u8], out: &mut Vec<u8>) -> Result<()> {
-        let Some(range) = self.layout.chunk_range(index) else {
-            return Err(Error::InvalidInput("stream: chunk index out of range"));
-        };
+        let (range, nonce) = self.locate(index)?;
         if chunk.len() as u64 != range.end - range.start {
             return Err(Error::InvalidCiphertext(alloc::format!(
                 "chunk {index} is {} bytes, expected {}",
@@ -363,12 +366,6 @@ impl ChunkDecryptor {
                 range.end - range.start
             )));
         }
-        let is_final = index + 1 == self.layout.chunks;
-        // `index < chunks <= 2^32`, so it fits.
-        let counter = u32::try_from(index).map_err(|_| {
-            Error::InvalidCiphertext(alloc::string::String::from("stream chunk index too large"))
-        })?;
-        let nonce = chunk_nonce(&self.nonce_base, self.nonce_len, counter, is_final);
         decrypt_chunk_append(
             &self.engine,
             &nonce[..self.nonce_len],
@@ -376,6 +373,49 @@ impl ChunkDecryptor {
             &self.aad[..self.aad_len],
             out,
         )
+    }
+
+    /// Byte range of chunk `index` and the nonce it opens under. The
+    /// last-chunk flag comes from the layout, never from the caller.
+    fn locate(&self, index: u64) -> Result<(Range<u64>, [u8; MAX_NONCE_LEN])> {
+        let Some(range) = self.layout.chunk_range(index) else {
+            return Err(Error::InvalidInput("stream: chunk index out of range"));
+        };
+        let is_final = index + 1 == self.layout.chunks;
+        // `index < chunks <= 2^32`, so it fits.
+        let counter = u32::try_from(index).map_err(|_| {
+            Error::InvalidCiphertext(alloc::string::String::from("stream chunk index too large"))
+        })?;
+        let nonce = chunk_nonce(&self.nonce_base, self.nonce_len, counter, is_final);
+        Ok((range, nonce))
+    }
+
+    /// Check chunk `index` and decrypt it in place: `body` holds the
+    /// chunk's ciphertext (its range minus the tag) and `tag` its last
+    /// 16 bytes. On any error `body` is wiped.
+    #[cfg(feature = "std")]
+    fn open_chunk_in_place(&self, index: u64, body: &mut [u8], tag: &[u8]) -> Result<()> {
+        let checked = self.locate(index).and_then(|(range, nonce)| {
+            if (body.len() + tag.len()) as u64 != range.end - range.start || tag.len() != TAG_LEN {
+                return Err(Error::InvalidCiphertext(alloc::format!(
+                    "chunk {index} is {} bytes, expected {}",
+                    body.len() + tag.len(),
+                    range.end - range.start
+                )));
+            }
+            self.engine
+                .open_in_place(
+                    &nonce[..self.nonce_len],
+                    &self.aad[..self.aad_len],
+                    body,
+                    tag,
+                )
+                .map_err(|()| Error::AuthenticationFailed)
+        });
+        if checked.is_err() {
+            wipe(body);
+        }
+        checked
     }
 }
 
@@ -402,7 +442,7 @@ mod reader {
     use crate::error::{Error, Result};
     use crate::wipe::wipe_vec_upto;
 
-    use super::super::frame::{HEADER_LEN, SALT_LEN, StreamFormat, parse_header};
+    use super::super::frame::{HEADER_LEN, SALT_LEN, StreamFormat, TAG_LEN, parse_header};
     use super::ChunkDecryptor;
 
     /// Reads plaintext from an encrypted stream at any offset. New in
@@ -425,7 +465,14 @@ mod reader {
     ///
     /// The stream may start anywhere in the source: it is taken to begin
     /// at the source's position when `new` is called. The decrypted
-    /// chunk is wiped when it is replaced and on drop.
+    /// chunk is wiped when it is replaced and on drop; bytes copied out
+    /// by `read` are the caller's.
+    ///
+    /// A reader holds one buffer of at most one chunk (64 KiB by
+    /// default). Each chunk is read into it and decrypted in place, and
+    /// the buffer grows only as bytes actually arrive from the source, so
+    /// a source that claims more bytes than it has cannot make the reader
+    /// allocate for them. Reading chunks in order costs no seeks.
     ///
     /// # Example
     ///
@@ -462,11 +509,13 @@ mod reader {
         pos: u64,
         /// Index of the chunk held in `plain`, if any.
         cached: Option<u64>,
+        /// The decrypted chunk; while a chunk loads, its ciphertext.
         plain: Vec<u8>,
         /// Largest length `plain` ever reached; bounds what to wipe.
         plain_high_water: usize,
-        /// Ciphertext of the chunk being opened.
-        frame: Vec<u8>,
+        /// Where `inner` is now, when known, so reading chunks in order
+        /// needs no seek.
+        source_pos: Option<u64>,
     }
 
     impl<R: Read + Seek> StreamReader<R> {
@@ -516,7 +565,7 @@ mod reader {
                 cached: None,
                 plain: Vec::new(),
                 plain_high_water: 0,
-                frame: Vec::new(),
+                source_pos: None,
             };
             let last = reader.chunks.chunk_count() - 1;
             reader.load(last).map_err(|e| match e {
@@ -554,21 +603,36 @@ mod reader {
                     "stream: chunk index out of range",
                 )));
             };
-            // At most one frame (2^24 + 16 bytes).
+            // At most one frame (2^24 + 16 bytes), and at least a tag.
             #[allow(clippy::cast_possible_truncation)]
-            let len = (range.end - range.start) as usize;
-            self.frame.resize(len, 0);
-            let _ = self
-                .inner
-                .seek(SeekFrom::Start(self.base + range.start))
-                .map_err(LoadError::Io)?;
-            self.inner
-                .read_exact(&mut self.frame)
-                .map_err(LoadError::Io)?;
-            self.chunks
-                .open_chunk_into(index, &self.frame, &mut self.plain)
-                .map_err(LoadError::Crypto)?;
+            let body_len = (range.end - range.start) as usize - TAG_LEN;
+            let at = self.base + range.start;
+            // Unknown until this read completes.
+            if self.source_pos.take() != Some(at) {
+                let _ = self
+                    .inner
+                    .seek(SeekFrom::Start(at))
+                    .map_err(LoadError::Io)?;
+            }
+            // Only ciphertext goes into `plain` here, so a failed read
+            // needs no wipe.
+            let mut tag = [0u8; TAG_LEN];
+            let read = read_growing(&mut self.inner, &mut self.plain, body_len)
+                .and_then(|()| self.inner.read_exact(&mut tag));
+            if let Err(e) = read {
+                self.plain.clear();
+                return Err(LoadError::Io(e));
+            }
+            self.source_pos = Some(at + range.end - range.start);
             self.plain_high_water = self.plain_high_water.max(self.plain.len());
+            if let Err(e) = self
+                .chunks
+                .open_chunk_in_place(index, &mut self.plain, &tag)
+            {
+                // `open_chunk_in_place` wiped the buffer.
+                self.plain.clear();
+                return Err(LoadError::Crypto(e));
+            }
             self.cached = Some(index);
             Ok(())
         }
@@ -586,6 +650,24 @@ mod reader {
                 LoadError::Crypto(e) => io::Error::new(io::ErrorKind::InvalidData, e),
             }
         }
+    }
+
+    /// Read exactly `len` bytes into the empty `buf`. The allocation
+    /// grows only as bytes arrive (from 64 KiB or the capacity `buf`
+    /// already has, doubling, never past `len`), so a source that claims
+    /// more bytes than it holds cannot make the reader allocate for the
+    /// rest.
+    fn read_growing<R: Read>(inner: &mut R, buf: &mut Vec<u8>, len: usize) -> io::Result<()> {
+        let mut goal = buf.capacity().max(64 * 1024);
+        while buf.len() < len {
+            let at = buf.len();
+            let to = goal.min(len);
+            buf.reserve_exact(to - at);
+            buf.resize(to, 0);
+            inner.read_exact(&mut buf[at..])?;
+            goal = to.saturating_mul(2);
+        }
+        Ok(())
     }
 
     fn read_head<R: Read>(inner: &mut R, buf: &mut [u8]) -> Result<()> {
@@ -691,6 +773,47 @@ mod tests {
             assert_eq!(l.chunk_range(2).unwrap().end, wire.len() as u64);
             assert!(l.chunk_range(3).is_none());
         }
+    }
+
+    /// A final chunk that fills a whole frame is not allowed by the
+    /// format (crypt-io's encoder adds an empty final chunk instead).
+    /// Both readers reject it the same way, even with valid tags.
+    #[test]
+    fn full_frame_final_chunk_is_rejected_by_both_readers() {
+        let key = [9u8; 32];
+        let header = super::super::frame::build_header_v1(Algorithm::ChaCha20Poly1305, 10, &[1; 7]);
+        let parsed = parse_header(&header).unwrap();
+        let engine = Engine::new(Algorithm::ChaCha20Poly1305, &key).unwrap();
+        let mut base = [0u8; MAX_NONCE_LEN];
+        base[..NONCE_PREFIX_LEN].copy_from_slice(&parsed.nonce_prefix);
+        let mut wire = header.to_vec();
+        // Chunk 0 full and non-final, chunk 1 full and final.
+        for (counter, last) in [(0u32, false), (1u32, true)] {
+            let nonce = chunk_nonce(&base, 12, counter, last);
+            super::super::aead::encrypt_chunk_append(
+                &engine,
+                &nonce[..12],
+                &[0x33; 1024],
+                &header,
+                &mut wire,
+            )
+            .unwrap();
+        }
+        assert_eq!(wire.len(), HEADER_LEN + 2 * (1024 + TAG_LEN));
+
+        let mut seq = super::super::StreamDecryptor::new(&key, &wire).unwrap();
+        let mut out = seq.update(&wire[HEADER_LEN..]).unwrap();
+        assert!(matches!(seq.finalize(), Err(Error::AuthenticationFailed)));
+        crate::wipe::wipe_vec(&mut out);
+        assert!(matches!(
+            ChunkDecryptor::new(&key, &wire, wire.len() as u64),
+            Err(Error::InvalidCiphertext(_))
+        ));
+        #[cfg(feature = "std")]
+        assert!(matches!(
+            StreamReader::new(&key, std::io::Cursor::new(&wire)),
+            Err(Error::InvalidCiphertext(_))
+        ));
     }
 
     #[test]

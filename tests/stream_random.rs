@@ -11,7 +11,7 @@
 ))]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::io::{Cursor, ErrorKind, Read, Seek, SeekFrom};
+use std::io::{self, BufReader, Cursor, ErrorKind, Read, Seek, SeekFrom};
 
 use crypt_io::stream::{
     self, ChunkDecryptor, HEADER_LEN, SALT_LEN, StreamDecryptor, StreamEncryptor, StreamFormat,
@@ -532,4 +532,88 @@ fn reader_rejects_short_and_bad_sources() {
         StreamReader::new(&KEY, Cursor::new(&longer)),
         Err(Error::AuthenticationFailed)
     ));
+}
+
+/// Counts what the reader asks of its source, and can fail one read.
+struct Source {
+    inner: Cursor<Vec<u8>>,
+    read: u64,
+    seeks: u64,
+    fail_read_at: Option<u64>,
+}
+
+impl Source {
+    fn new(wire: Vec<u8>) -> Self {
+        Self {
+            inner: Cursor::new(wire),
+            read: 0,
+            seeks: 0,
+            fail_read_at: None,
+        }
+    }
+}
+
+impl Read for Source {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.fail_read_at == Some(self.inner.position()) {
+            self.fail_read_at = None;
+            // Fail after moving the position, as a real source might.
+            self.inner.set_position(self.inner.position() + 3);
+            return Err(io::Error::new(ErrorKind::TimedOut, "slow disk"));
+        }
+        let n = self.inner.read(buf)?;
+        self.read += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for Source {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.seeks += 1;
+        self.inner.seek(to)
+    }
+}
+
+#[test]
+fn reading_in_order_needs_no_seeks() {
+    let pt = plaintext(64 * CHUNK + 5);
+    let wire = encrypt(Algorithm::ChaCha20Poly1305, StreamFormat::V2, &pt);
+    let mut src = Source::new(wire.clone());
+    {
+        // Behind a BufReader, every seek would throw its buffer away.
+        let mut reader = StreamReader::new(&KEY, BufReader::new(&mut src)).unwrap();
+        let mut out = Vec::new();
+        reader.read_to_end(&mut out).unwrap();
+        assert_eq!(out, pt);
+    }
+    // `new`: find the length, go back, then the final chunk; the read
+    // from the start: one seek back to chunk 0, then none.
+    assert!(src.seeks <= 6, "{} seeks", src.seeks);
+    // Before the in-order read starts, `new` has read the head (one
+    // BufReader fill) and the final chunk.
+    assert!(
+        src.read <= wire.len() as u64 + 8 * 1024 + 2 * FRAME as u64,
+        "source read {} bytes for a {}-byte stream",
+        src.read,
+        wire.len()
+    );
+}
+
+#[test]
+fn reader_recovers_from_a_failed_source_read() {
+    let pt = plaintext(4 * CHUNK + 9);
+    let wire = encrypt(Algorithm::Aes256Gcm, StreamFormat::V1, &pt);
+    let mut src = Source::new(wire);
+    // The first byte of chunk 1.
+    src.fail_read_at = Some((HEADER_LEN + FRAME) as u64);
+    let mut reader = StreamReader::new(&KEY, src).unwrap();
+    let mut buf = vec![0u8; 3 * CHUNK];
+    reader.read_exact(&mut buf[..CHUNK]).unwrap();
+    let err = reader.read(&mut buf[CHUNK..]).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::TimedOut);
+    // The source moved during the failed read; the reader must not
+    // trust its old idea of where the source is.
+    let mut rest = Vec::new();
+    reader.read_to_end(&mut rest).unwrap();
+    assert_eq!(rest, &pt[CHUNK..]);
 }

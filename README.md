@@ -228,7 +228,7 @@ reader.read_exact(&mut part)?;
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-`StreamReader` decrypts only the chunks a read lands in, so serving a byte range costs one or two chunks, not the whole file. It works on any stream, with the same guarantees: a chunk only opens at its own position, and a file that was cut short or padded fails when the reader is opened. `ChunkDecryptor` does the same one chunk at a time without `std`, and `stream::plaintext_len` gives the plaintext length from the file length alone.
+`StreamReader` decrypts only the chunks a read lands in, so serving a byte range costs one or two chunks, not the whole file. It works on any stream, with the same guarantees: a chunk only opens at its own position, and a file that was cut short or padded fails when the reader is opened. Without `std`, `ChunkDecryptor` opens one chunk at a time and `stream::plaintext_len` gives the plaintext length from the file length alone. Neither of those checks the length for you: the length of a stored file is whatever is on disk, so open the final chunk before you send a length or any bytes.
 
 ### Same input, same bytes: AES-256-GCM-SIV (1.11.0)
 
@@ -427,7 +427,7 @@ Reproduce: `cargo bench --all-features` (numbers vary by hardware — see PERFOR
 - [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) — measured throughput, contract-check matrix, parameter-choice guidance.
 - [`docs/FILE_FORMAT.md`](docs/FILE_FORMAT.md) — stream (v1, v2) and sealed wire format specs, with test vectors.
 - [`CHANGELOG.md`](CHANGELOG.md) — per-version Added / Changed / Security entries.
-- [`docs/release/`](docs/release) — per-release notes (`v0.2.0.md`, `v0.3.0.md`, …, `v1.11.0.md`).
+- [`docs/release/`](docs/release) — per-release notes (`v0.2.0.md`, `v0.3.0.md`, …, `v1.11.1.md`).
 
 <hr>
 

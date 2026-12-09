@@ -2036,8 +2036,16 @@ Chunk `i` only opens under counter `i`, and whether it is final comes
 from `stream_len`, never from the caller. Bytes from another position
 or stream fail with `AuthenticationFailed`, and the true final chunk
 can never open as a non-final one. The length itself is only proven
-when the final chunk opens: if it came from an untrusted source, open
-the final chunk before trusting `plaintext_len`.
+when the final chunk opens. The length of a stored file counts as
+untrusted (anyone who can cut or pad the file sets it), so a server
+should open the final chunk (`chunk_count() - 1`) before it sends a
+`Content-Length`, a `Content-Range` total or any bytes. `StreamReader`
+does this in `new`.
+
+`open_chunk` returns plaintext in a plain `Vec`, which is yours to
+wipe; `open_chunk_into` with a `Zeroizing<Vec<u8>>` wipes it on drop.
+With the `zeroize` feature (on by default) the key schedule is wiped
+when the decryptor is dropped.
 
 **Errors:** `new`: `InvalidKey`, `InvalidCiphertext` (bad header, `head`
 shorter than header + salt, or a length no stream can have).
@@ -2085,8 +2093,14 @@ starts at `inner`'s current position and runs to its end. `new` reads
 the header and salt and opens the final chunk, so a stream that was cut
 short, padded or tampered at the end fails right there, and
 `plaintext_len` is authenticated. Seeking is free; a read decrypts the
-chunk it lands in and keeps it for the next read. The decrypted chunk
-is wiped when it is replaced and on drop.
+chunk it lands in and keeps it for the next read, and reading chunks in
+order needs no seeks on the source. The decrypted chunk is wiped when
+it is replaced and on drop; bytes copied out by `read` are yours.
+
+A reader holds one buffer of at most one chunk (64 KiB by default).
+Each chunk is read into it and decrypted in place, and the buffer grows
+only as bytes arrive, so a source that claims more bytes than it holds
+cannot make the reader allocate for them.
 
 A chunk that fails to open fails the read that needed it with
 `io::ErrorKind::InvalidData`; other parts of the stream still read.
@@ -2123,8 +2137,10 @@ pub fn plaintext_len(header: &[u8], stream_len: u64) -> Result<u64>;
 New in 1.10.0. The plaintext length of a stream from its 24-byte
 header and its total length, with no key and no decryption. It is only
 as good as `stream_len`: a cut or padded stream reports a different
-length, which shows up as an authentication failure when its final
-chunk is opened. `InvalidCiphertext` for a bad header or a length no
+length, which shows up as an authentication failure only when its final
+chunk is opened. The length of a stored file is not proof of anything,
+so open the final chunk (or use `StreamReader`) before sending this
+length to anyone. `InvalidCiphertext` for a bad header or a length no
 stream can have.
 
 <a href="#top">↑ TOP</a>

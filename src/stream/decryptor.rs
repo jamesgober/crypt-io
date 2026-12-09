@@ -220,7 +220,9 @@ impl StreamDecryptor {
     ///   verify as the final chunk under the expected nonce. This
     ///   covers truncation (a buffered chunk that the encoder wrote
     ///   as non-final being treated as final by the decoder),
-    ///   tampering, and wrong key.
+    ///   tampering, and wrong key. A stream that ends on a full frame
+    ///   (`chunk_size + 16` bytes) fails here too, without being
+    ///   decrypted: the final chunk is always shorter.
     pub fn finalize(self) -> Result<Vec<u8>> {
         let mut out = Vec::with_capacity(self.buffer.len());
         self.finalize_core(&mut out)?;
@@ -395,6 +397,14 @@ impl StreamDecryptor {
                 "stream finalize buffer too large ({} bytes, max {frame})",
                 self.buffer.len()
             )));
+        }
+        if self.buffer.len() == frame {
+            // A final chunk is always shorter than a full frame (with a
+            // full last chunk the encoder adds an empty final chunk), so
+            // a stream that ends on a full frame was cut short, or was
+            // not written to this format. The random-access readers
+            // reject the same length.
+            return Err(Error::AuthenticationFailed);
         }
         if self.buffer.len() < TAG_LEN {
             return Err(Error::InvalidCiphertext(alloc::format!(

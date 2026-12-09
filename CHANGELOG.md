@@ -19,6 +19,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.11.1] - 2026-12-09
+
+Fixes and docs for random access into encrypted streams (1.10.0). No
+API or format change.
+
+### Fixed
+
+- `StreamReader` no longer allocates before bytes arrive. It used to
+  size its buffers from the header and the source's reported length
+  before reading anything, so a short forged file behind a source that
+  claimed 16 MiB cost 16 MiB, and 16 MiB of junk cost about 32 MiB,
+  before the check failed. The buffer now grows only as bytes are read.
+- `StreamReader` keeps one buffer instead of two. Each chunk is read
+  into it and decrypted in place, which halves memory per reader (one
+  chunk, 64 KiB by default) and drops a copy of every chunk.
+- `StreamReader` no longer seeks the source before every chunk. Reading
+  in order now needs no seeks, so a `BufReader` underneath keeps its
+  buffer (it used to read the file about eight times over with 1 KiB
+  chunks).
+- `StreamDecryptor` and `decrypt_file` refuse a stream that ends on a
+  full `chunk_size + 16`-byte frame, as the format and the random-access
+  readers already did. crypt-io has never written such a stream. The
+  error is `AuthenticationFailed`, the same as for a stream cut at a
+  chunk boundary.
+
+### Changed
+
+- Docs: `ChunkDecryptor` and `stream::plaintext_len` do not check the
+  stream length; the README said they did. The length of a stored file
+  is untrusted, so open the final chunk (or use `StreamReader`) before
+  sending a length or any bytes. Also spelled out: plaintext from
+  `open_chunk` and `read` is the caller's to wipe, and the key schedule
+  is wiped on drop with the `zeroize` feature.
+- The `stream_random_access` fuzz target now covers 1, 2 and 4 KiB
+  chunks, 64-bit claimed lengths, padding up to two frames, chunks
+  spliced in from another stream under the same key, and reads after a
+  failed chunk.
+
+---
+
 ## [1.11.0] - 2026-12-08
 
 AES-256-GCM-SIV, for encryption that gives the same bytes for the same
@@ -1839,7 +1879,8 @@ the deliberate stable cut.
 - Feature flags for AEAD (chacha20, aes-gcm), hashing (blake3, sha2), MAC (hmac, blake3 keyed), KDF (hkdf, argon2), stream encryption.
 - Dependencies wired: `mod-rand` for CSPRNG, `error-forge` for errors, optional `log-io` and `metrics-lib`.
 
-[Unreleased]: https://github.com/jamesgober/crypt-io/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/jamesgober/crypt-io/compare/v1.11.1...HEAD
+[1.11.1]: https://github.com/jamesgober/crypt-io/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/jamesgober/crypt-io/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/jamesgober/crypt-io/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/jamesgober/crypt-io/compare/v1.8.0...v1.9.0
