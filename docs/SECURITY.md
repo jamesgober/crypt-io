@@ -161,6 +161,14 @@ note in `hash` both explicitly forbid `tag == expected` /
   like the stream types' keys (RustCrypto wipes the ChaCha20 key and,
   with `zeroize`, the AES round keys; AWS-LC cleanses its own memory),
   with the same `polyval` GHASH exception as above.
+- **`AesGcmSiv` (1.11.0)** holds the AES key schedule of its key;
+  its feature turns on `zeroize`, so the schedule is wiped on drop.
+  The per-message subkeys are derived on each call; the upstream
+  crate wipes the derived key bytes and, with `zeroize`, the
+  per-message AES schedule, but not the POLYVAL key (the same
+  `polyval` 0.6 exception as above). `open` returns `Zeroizing`, and
+  a failed `open_into` wipes what it decrypted before the tag check
+  and leaves the caller's buffer as it was.
 - **No secrets in `Debug`.** The stream types print only the
   algorithm, chunk size, counter and buffered length (1.0.0 printed
   the raw key and buffered plaintext).
@@ -184,7 +192,18 @@ note in `hash` both explicitly forbid `tag == expected` /
   AES-accelerated hardware. **Pick for spec interop or
   AES-NI-only deployments.**
 
+- **AES-256-GCM-SIV** ([RFC 8452], 1.11.0, opt-in feature
+  `aead-aes-gcm-siv`). Its own handle, `aead::AesGcmSiv`, with a
+  nonce the caller supplies. Deterministic: the same key, nonce,
+  associated data and plaintext give the same bytes on every
+  machine. Misuse-resistant: a repeated nonce reveals only whether
+  two whole messages were equal, never the key, the POLYVAL key or
+  plaintext. **Pick when replicas or replays must produce identical
+  ciphertext, or when nonces may repeat** (for example ids reused
+  after a restore). Prefer unique nonces where you can have them.
+
 [RFC 8439]: https://datatracker.ietf.org/doc/html/rfc8439
+[RFC 8452]: https://datatracker.ietf.org/doc/html/rfc8452
 [NIST SP 800-38D]: https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-38d.pdf
 
 ### Hashing: BLAKE3 (default) + SHA-256 / SHA-512
@@ -462,13 +481,13 @@ Coverage as of 1.7.0 (`cargo test --all-features`, stable):
 | Integration tests | 129 | Streaming, `_into` APIs, sealed format, signatures, OTP, WebAuthn, regressions, wiping and allocation bounds |
 | Doctests | 56 | Public items with runnable examples |
 | Timing tests | 3 | P-256 signing, fixed against random keys and nonces (dudect-style, release build, run in CI), and a control that must catch a variable-time inversion |
-| `cargo-fuzz` targets | 12 | AEAD encrypt / decrypt, stream decrypt and random access, hashes, MACs, HKDF, Argon2 PHC parsing, COSE keys, OTP checks, `_into` differential |
-| Known-answer and conformance vectors | | RFC 8439, NIST GCM, FIPS 180-4, RFC 4231, RFC 5869, BLAKE3 official, RFC 8018 / 7677 (PBKDF2), RFC 8032, NIST CAVP (RSA SigVer15, P-256), Wycheproof (Ed25519, RSA PKCS#1 v1.5, P-256 DER and P1363), RFC 4226 / 6238 (SHA-1, SHA-256, SHA-512 rows), RFC 2202, WebAuthn Level 3, frozen stream-format vectors |
+| `cargo-fuzz` targets | 14 | AEAD encrypt / decrypt, AES-256-GCM-SIV against AWS-LC, stream decrypt and random access, hashes, MACs, HKDF, Argon2 PHC parsing, COSE keys, OTP checks, `_into` differential |
+| Known-answer and conformance vectors | | RFC 8439, NIST GCM, RFC 8452 (AES-256-GCM-SIV, and byte-for-byte against AWS-LC), FIPS 180-4, RFC 4231, RFC 5869, BLAKE3 official, RFC 8018 / 7677 (PBKDF2), RFC 8032, NIST CAVP (RSA SigVer15, P-256), Wycheproof (Ed25519, RSA PKCS#1 v1.5, P-256 DER and P1363), RFC 4226 / 6238 (SHA-1, SHA-256, SHA-512 rows), RFC 2202, WebAuthn Level 3, frozen stream-format vectors |
 
 Each release also runs a short fuzz pass over the targets it touched
 (1.6.0: `argon2_parse`, `stream_decrypt`, `aead_decrypt`, `cose_key`,
 120 s each; 1.7.0: `otp_check`, which also compares HMAC-SHA1 with
-AWS-LC, and `mac`, 180 s each; 1.10.0: `stream_random_access`, 900 s).
+AWS-LC, and `mac`, 180 s each; 1.10.0: `stream_random_access`, 900 s; 1.11.0: `aes_gcm_siv`, 900 s).
 
 Per-release [`docs/release/`](release/) notes document the
 verification matrix at each phase. The full per-suite measured

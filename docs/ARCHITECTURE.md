@@ -27,7 +27,8 @@ crypt-io/
 │   │   ├── engine.rs     ← a key set up for one cipher: RustCrypto, or AWS-LC (1.6.0)
 │   │   ├── backend.rs    ← wire layout, nonces and error mapping over an engine
 │   │   ├── chacha20.rs   ← ChaCha20 / XChaCha20-Poly1305 known-answer tests
-│   │   └── aes_gcm.rs    ← AES-256-GCM known-answer tests
+│   │   ├── aes_gcm.rs    ← AES-256-GCM known-answer tests
+│   │   └── gcm_siv.rs    ← AesGcmSiv: AES-256-GCM-SIV, caller nonce (1.11.0, opt-in)
 │   ├── hash/             ← Hash functions
 │   │   ├── mod.rs        ← Module docs, re-exports, output-length constants
 │   │   ├── blake3_impl.rs← BLAKE3 + Blake3Hasher + XOF
@@ -299,6 +300,7 @@ Every dependency is a deliberate choice. The full list:
 |---|---|
 | `chacha20poly1305` | ChaCha20-Poly1305 primitive. RustCrypto. |
 | `aes-gcm` | AES-256-GCM primitive with AES-NI / ARMv8 dispatch. RustCrypto. |
+| `aes-gcm-siv` *(opt, `aead-aes-gcm-siv`)* | AES-256-GCM-SIV (RFC 8452), 1.11.0. RustCrypto; shares `aes`, `ctr` and `polyval` with `aes-gcm`, so it adds one crate. |
 | `blake3` | BLAKE3 hash + XOF + keyed. Official BLAKE3 crate. |
 | `sha2` | SHA-256 / SHA-512 with SHA-NI dispatch. RustCrypto. Also the hash under crypt-io's own HMAC and HKDF (`src/hmac_core.rs`): the `hmac` and `hkdf` crates were dropped in 1.2.2, because `hmac` 0.13 pulls in `ctutils` and every `ctutils` release that fixes RUSTSEC-2026-0385 needs Rust 1.87, above the MSRV. |
 | `sha1` *(opt, `otp`)* | SHA-1, only under HMAC-SHA1 for HOTP / TOTP (1.7.0). RustCrypto, the same `digest` generation as `sha2`. |

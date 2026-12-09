@@ -52,6 +52,15 @@ pub(crate) enum Engine {
     /// ChaCha20-Poly1305 or AES-256-GCM through AWS-LC.
     #[cfg(feature = "aead-aws-lc")]
     AwsLc(aws_lc_rs::aead::LessSafeKey, Algorithm),
+    /// No `Crypt` cipher is compiled in (only `aead-aes-gcm-siv`, which
+    /// has its own handle). Never constructed.
+    #[cfg(not(any(
+        feature = "aead-chacha20",
+        feature = "aead-aes-gcm",
+        feature = "aead-aws-lc"
+    )))]
+    #[allow(dead_code)]
+    Disabled(core::convert::Infallible),
 }
 
 impl Engine {
@@ -180,6 +189,12 @@ impl Engine {
     /// The algorithm this state was built for.
     pub(crate) fn algorithm(&self) -> Algorithm {
         match self {
+            #[cfg(not(any(
+                feature = "aead-chacha20",
+                feature = "aead-aes-gcm",
+                feature = "aead-aws-lc"
+            )))]
+            Self::Disabled(never) => match *never {},
             #[cfg(all(feature = "aead-chacha20", not(feature = "aead-aws-lc")))]
             Self::ChaCha20(_) => Algorithm::ChaCha20Poly1305,
             #[cfg(feature = "aead-chacha20")]
@@ -197,6 +212,14 @@ impl Engine {
     /// The only failure is an input longer than the cipher allows; `buf`
     /// may then hold partial output, which callers wipe.
     #[cfg_attr(not(any(feature = "std", feature = "getrandom")), allow(dead_code))]
+    #[cfg_attr(
+        not(any(
+            feature = "aead-chacha20",
+            feature = "aead-aes-gcm",
+            feature = "aead-aws-lc"
+        )),
+        allow(unused_variables, unused_mut)
+    )]
     pub(crate) fn seal_in_place(
         &self,
         nonce: &[u8],
@@ -208,6 +231,12 @@ impl Engine {
         }
         let mut tag = [0u8; TAG_LEN];
         match self {
+            #[cfg(not(any(
+                feature = "aead-chacha20",
+                feature = "aead-aes-gcm",
+                feature = "aead-aws-lc"
+            )))]
+            Self::Disabled(_) => {}
             #[cfg(all(feature = "aead-chacha20", not(feature = "aead-aws-lc")))]
             Self::ChaCha20(c) => {
                 tag.copy_from_slice(
@@ -244,6 +273,14 @@ impl Engine {
     /// Check `tag` and decrypt `buf` in place under `nonce` and `aad`.
     ///
     /// On failure `buf` may hold partial output, which callers wipe.
+    #[cfg_attr(
+        not(any(
+            feature = "aead-chacha20",
+            feature = "aead-aes-gcm",
+            feature = "aead-aws-lc"
+        )),
+        allow(unused_variables, unused_mut)
+    )]
     pub(crate) fn open_in_place(
         &self,
         nonce: &[u8],
@@ -255,6 +292,12 @@ impl Engine {
             return Err(());
         }
         match self {
+            #[cfg(not(any(
+                feature = "aead-chacha20",
+                feature = "aead-aes-gcm",
+                feature = "aead-aws-lc"
+            )))]
+            Self::Disabled(never) => match *never {},
             #[cfg(all(feature = "aead-chacha20", not(feature = "aead-aws-lc")))]
             Self::ChaCha20(c) => c
                 .decrypt_in_place_detached(nonce.into(), aad, buf, tag.into())

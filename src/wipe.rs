@@ -94,7 +94,11 @@ pub fn wipe_vec(v: &mut Vec<u8>) {
 /// copies the live bytes across, and wipes the old allocation before
 /// it is freed. Growth is amortised (at least doubling), like
 /// `Vec::reserve`.
-#[cfg(any(feature = "aead-chacha20", feature = "aead-aes-gcm"))]
+#[cfg(any(
+    feature = "aead-chacha20",
+    feature = "aead-aes-gcm",
+    feature = "aead-aes-gcm-siv"
+))]
 #[inline]
 pub(crate) fn reserve_wiping(v: &mut Vec<u8>, additional: usize) {
     if v.capacity() - v.len() < additional {
@@ -102,7 +106,11 @@ pub(crate) fn reserve_wiping(v: &mut Vec<u8>, additional: usize) {
     }
 }
 
-#[cfg(any(feature = "aead-chacha20", feature = "aead-aes-gcm"))]
+#[cfg(any(
+    feature = "aead-chacha20",
+    feature = "aead-aes-gcm",
+    feature = "aead-aes-gcm-siv"
+))]
 #[cold]
 #[inline(never)]
 fn grow_wiping(v: &mut Vec<u8>, additional: usize) {
@@ -243,7 +251,11 @@ mod tests {
         }
     }
 
-    #[cfg(any(feature = "aead-chacha20", feature = "aead-aes-gcm"))]
+    #[cfg(any(
+        feature = "aead-chacha20",
+        feature = "aead-aes-gcm",
+        feature = "aead-aes-gcm-siv"
+    ))]
     #[test]
     fn reserve_wiping_keeps_contents_and_grows() {
         let mut v = vec![9u8; 8];

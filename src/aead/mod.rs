@@ -14,6 +14,16 @@
 //! | XChaCha20-Poly1305   | 24 B   | `aead-chacha20` | one key encrypts a very large number of messages |
 //! | AES-256-GCM          | 12 B   | `aead-aes-gcm`  | AES-NI / ARMv8 crypto, or interop          |
 //!
+//! A fourth, **AES-256-GCM-SIV** ([RFC 8452], feature
+//! `aead-aes-gcm-siv`, 1.11.0), has its own handle, `AesGcmSiv`, because
+//! it works the other way round: the caller supplies the nonce, and the
+//! same key, nonce, associated data and plaintext always give the same
+//! bytes. Use it when several machines must produce identical
+//! ciphertext, or when nonces can repeat; a repeated nonce reveals only
+//! whether two messages were equal.
+//!
+//! [RFC 8452]: https://datatracker.ietf.org/doc/html/rfc8452
+//!
 //! [RFC 8439]: https://datatracker.ietf.org/doc/html/rfc8439
 //!
 //! # Wire formats
@@ -102,9 +112,9 @@
 //! messages still have a collision probability around 2^-65), rotate
 //! keys, or derive per-context subkeys with HKDF.
 //!
-//! Callers that need a specific nonce (interop with another
-//! implementation, deterministic test vectors) are out of scope for the
-//! 1.x API.
+//! `Crypt` never takes a nonce from the caller. Callers that need to
+//! choose it (deterministic output, nonces derived from record ids) use
+//! `AesGcmSiv`, which stays safe when a nonce repeats.
 //!
 //! # Without a random source
 //!
@@ -146,7 +156,18 @@ mod aes_gcm;
 pub(crate) mod backend;
 #[cfg(feature = "aead-chacha20")]
 mod chacha20;
+// With only `aead-aes-gcm-siv` (which has its own handle) no `Crypt`
+// cipher is compiled in, and the engine is never built.
+#[cfg_attr(
+    not(any(feature = "aead-chacha20", feature = "aead-aes-gcm")),
+    allow(dead_code)
+)]
 pub(crate) mod engine;
+#[cfg(feature = "aead-aes-gcm-siv")]
+mod gcm_siv;
+
+#[cfg(feature = "aead-aes-gcm-siv")]
+pub use self::gcm_siv::{AES_GCM_SIV_NONCE_LEN, AES_GCM_SIV_TAG_LEN, AesGcmSiv};
 
 /// Length of a ChaCha20-Poly1305 nonce, in bytes. Equal to `12`.
 pub const CHACHA20_NONCE_LEN: usize = 12;

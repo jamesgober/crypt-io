@@ -247,6 +247,23 @@ for limits that protect against hostile input. No wire format changed.
 - `Tag` equality, the HMAC checks and the OTP checks share a faster
   constant-time compare (about 15 times faster for a 16-byte tag).
 
+### Added in 1.11.0 (covered by the same promise)
+
+- Feature `aead-aes-gcm-siv`: `aead::AesGcmSiv` (`new`, `seal`,
+  `seal_into`, `open`, `open_into`, `Debug`) and
+  `aead::AES_GCM_SIV_NONCE_LEN` / `AES_GCM_SIV_TAG_LEN`.
+- Output is RFC 8452 exactly (`ciphertext || tag`, no header) and
+  deterministic: for a given key, nonce, associated data and plaintext,
+  `seal` returns the same bytes on every platform, backend and 1.x
+  release.
+- `aead-all` includes `aead-aes-gcm-siv`.
+
+### Added in 1.10.0 (covered by the same promise)
+
+- `stream::ChunkDecryptor`, `stream::plaintext_len` and (with `std`)
+  `stream::StreamReader`: random access into the existing stream
+  formats, which do not change.
+
 ### Added in 1.9.0 (covered by the same promise)
 
 - Feature `sign-p256-pure`: `sign::EcdsaP256SigningKey` (`generate`,
@@ -315,6 +332,8 @@ for limits that protect against hostile input. No wire format changed.
   use the sealed format.
 - **Sealed single-shot format** (1.1.0;
   `0x01 || algorithm || nonce || ciphertext || tag`) is frozen.
+- **AES-256-GCM-SIV output** (1.11.0, `AesGcmSiv`) is RFC 8452
+  `ciphertext || tag` with no header or nonce, and is frozen.
 - **Argon2id PHC string format** is whatever the upstream
   `password-hash` crate emits — currently
   `$argon2id$v=19$m=...,t=...,p=...$<salt>$<hash>`. This is

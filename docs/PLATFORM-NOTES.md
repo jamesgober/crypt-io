@@ -41,6 +41,10 @@ environment). All 0.x and 1.0 releases pass `cargo fmt` +
 
 The `aes-gcm` crate detects AES-NI / ARMv8 at runtime and
 dispatches automatically — no consumer-side flags required.
+AES-256-GCM-SIV (`aead-aes-gcm-siv`, 1.11.0) does the same through
+the same `aes` and `polyval` crates, and gives identical bytes on
+the hardware and software paths (CI checks this by compiling the
+hardware paths out with `--cfg aes_force_soft --cfg polyval_force_soft`).
 ChaCha20-Poly1305 doesn't have a dedicated instruction; its
 SIMD speedup comes from AVX2 / AVX-512 (`chacha20` crate) and
 NEON, also auto-detected.

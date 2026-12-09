@@ -19,6 +19,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.11.0] - 2026-12-08
+
+AES-256-GCM-SIV, for encryption that gives the same bytes for the same
+input and stays safe when a nonce repeats. Nothing existing changes.
+
+### Added
+
+- `aead::AesGcmSiv` (feature `aead-aes-gcm-siv`): AES-256-GCM-SIV as in
+  RFC 8452, with a nonce you supply. `seal` / `seal_into` return or
+  append `ciphertext || tag`; `open` returns the plaintext in
+  `Zeroizing`, `open_into` appends it. The same key, nonce, associated
+  data and plaintext always give the same bytes, on every CPU. A
+  repeated nonce only reveals whether two messages were equal. The
+  output is plain RFC 8452 with no header, and is frozen for 1.x.
+- `aead::AES_GCM_SIV_NONCE_LEN` (12) and `aead::AES_GCM_SIV_TAG_LEN`
+  (16).
+- Tests: the RFC 8452 Appendix C.2 and C.3 vectors; a chained run over
+  310 messages, pinned to one value, that CI repeats with the hardware
+  AES and POLYVAL code compiled out and on x86_64 and aarch64; the
+  same messages checked byte for byte against AWS-LC; every bit flip,
+  cut and extension refused with the output buffer left alone.
+- Fuzz target `aes_gcm_siv`, checked against AWS-LC.
+
+### Changed
+
+- `aead-all` now includes `aead-aes-gcm-siv`.
+
+---
+
 ## [1.10.0] - 2026-12-07
 
 Random access into encrypted streams, for serving part of an encrypted
@@ -1810,6 +1839,8 @@ the deliberate stable cut.
 - Feature flags for AEAD (chacha20, aes-gcm), hashing (blake3, sha2), MAC (hmac, blake3 keyed), KDF (hkdf, argon2), stream encryption.
 - Dependencies wired: `mod-rand` for CSPRNG, `error-forge` for errors, optional `log-io` and `metrics-lib`.
 
-[Unreleased]: https://github.com/jamesgober/crypt-io/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/jamesgober/crypt-io/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/jamesgober/crypt-io/compare/v1.10.0...v1.11.0
+[1.10.0]: https://github.com/jamesgober/crypt-io/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/jamesgober/crypt-io/compare/v1.8.0...v1.9.0
 [0.1.0]: https://github.com/jamesgober/crypt-io/releases/tag/v0.1.0
