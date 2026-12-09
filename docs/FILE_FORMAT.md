@@ -232,6 +232,13 @@ not the real one and fails under the `last_flag = 1` nonce. The real
 final chunk cannot open as non-final: that would need a full frame, and
 its tag only verifies with `last_flag = 1`.
 
+A stream that ends on a full frame (`last_len = 0` above) is not a
+stream, whatever its tags say: the encoder always ends on a shorter
+final chunk. The random-access readers refuse that length as
+`InvalidCiphertext`. Since 1.11.1 the sequential decoder refuses it
+too, as `AuthenticationFailed`, the same error a stream cut at a chunk
+boundary has always given.
+
 <hr>
 
 ## Worked example: 2,100-byte plaintext, 1 KiB chunks, v2
