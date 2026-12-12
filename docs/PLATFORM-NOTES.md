@@ -169,7 +169,8 @@ rustup target add x86_64-unknown-linux-musl
 cargo build --target x86_64-unknown-linux-musl --release     --no-default-features --features std,sign-ed25519-pure,sign-p256-pure
 ```
 
-RSA has no pure-Rust backend in crypt-io.
+RSA has no pure-Rust backend in crypt-io. X25519 key exchange
+(`kex-x25519-pure`, 1.12.0) is pure Rust too and builds the same way.
 
 <hr>
 
@@ -190,7 +191,8 @@ crypt-io = { version = "1.2", default-features = false, features = [
 You need a global allocator (`alloc`). `kdf-pbkdf2` (1.3.0) works
 without `std`; the `sign-*` and `aead-aws-lc` features do not (AWS-LC needs
 `std`, and the features turn it on), except `sign-ed25519-pure` (1.8.0)
-and `sign-p256-pure` (1.9.0), which are pure Rust and do not need `std`. `otp` is pure Rust since 1.7.0 but
+and `sign-p256-pure` (1.9.0), which are pure Rust and do not need `std`;
+neither does `kex-x25519-pure` (1.12.0). `otp` is pure Rust since 1.7.0 but
 still turns `std` on, as it did before. What works without `std`:
 
 | Works with no extra setup | Needs the `getrandom` feature (fresh randomness) | Needs `std` |
@@ -203,6 +205,7 @@ still turns `std` on, as it did before. What works without `std`:
 | `wipe`, `wipe_vec` (1.2.0) | | |
 | `sign::Ed25519SigningKey`, `sign::Ed25519PublicKey` with `sign-ed25519-pure` (1.8.0) | | |
 | `sign::EcdsaP256SigningKey` (except `generate`), `sign::EcdsaP256PublicKey` with `sign-p256-pure` (1.9.0) | `EcdsaP256SigningKey::generate` | |
+| `kex::*` with `kex-x25519-pure` (1.12.0), except the two below; bring a fresh key from your hardware RNG to `Handshake::with_secret` | `X25519SecretKey::generate`, `Handshake::new` | |
 
 Without `std` and without `getrandom`, the functions in the middle
 column are not compiled at all, so a build can never fall back to a

@@ -247,6 +247,22 @@ for limits that protect against hostile input. No wire format changed.
 - `Tag` equality, the HMAC checks and the OTP checks share a faster
   constant-time compare (about 15 times faster for a 16-byte tag).
 
+### Added in 1.12.0 (covered by the same promise)
+
+- Feature `kex-x25519-pure`: the `kex` module. `X25519SecretKey`
+  (`generate`, `from_bytes`, `to_bytes`, `public_key`,
+  `diffie_hellman`), `X25519PublicKey` (`from_bytes`, `as_bytes`,
+  `to_bytes`, `From<[u8; 32]>`), `X25519SharedSecret` (`as_bytes`),
+  `Role`, `Handshake` (`new`, `with_secret`, `public_key`, `role`,
+  `finish`), `SessionKeys` (`send_key`, `receive_key`, `session_id`),
+  and the constants `X25519_KEY_LEN` and `MIN_PSK_LEN`.
+- X25519 output is RFC 7748 exactly. The handshake derivation (label
+  `crypt-io kex x25519-psk v1`, documented in `docs/KEX.md`) is frozen:
+  the same keys, pre-shared key and context give the same session keys
+  and session id on every platform and 1.x release, so both ends of a
+  link can run different 1.x versions. A new derivation would get a new
+  label and its own API.
+
 ### Added in 1.11.0 (covered by the same promise)
 
 - Feature `aead-aes-gcm-siv`: `aead::AesGcmSiv` (`new`, `seal`,
@@ -334,6 +350,7 @@ for limits that protect against hostile input. No wire format changed.
   `0x01 || algorithm || nonce || ciphertext || tag`) is frozen.
 - **AES-256-GCM-SIV output** (1.11.0, `AesGcmSiv`) is RFC 8452
   `ciphertext || tag` with no header or nonce, and is frozen.
+- **The `kex` handshake derivation** (1.12.0) is frozen, as above.
 - **Argon2id PHC string format** is whatever the upstream
   `password-hash` crate emits — currently
   `$argon2id$v=19$m=...,t=...,p=...$<salt>$<hash>`. This is

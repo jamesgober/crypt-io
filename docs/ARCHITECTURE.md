@@ -22,6 +22,7 @@ crypt-io/
 │   ├── rng.rs            ← OS random source (mod-rand or getrandom)
 │   ├── wipe.rs           ← buffer wiping: public wipe / wipe_vec, internal helpers
 │   ├── otp.rs            ← HOTP / TOTP and legacy HMAC-SHA1 (1.5.0, opt-in)
+│   ├── kex.rs            ← X25519 and the pre-shared-key Handshake (1.12.0, opt-in)
 │   ├── aead/             ← Algorithm-agile AEAD surface
 │   │   ├── mod.rs        ← Crypt + KeyedCrypt + Algorithm + sealed format + generate_key
 │   │   ├── engine.rs     ← a key set up for one cipher: RustCrypto, or AWS-LC (1.6.0)
@@ -312,6 +313,7 @@ Every dependency is a deliberate choice. The full list:
 | `aws-lc-rs` *(opt, `sign-*`, `aead-aws-lc`)* | Signatures and (1.6.0, `aead-aws-lc`) the faster AEAD engine (AWS-LC, the backend tls-net uses). Default features off; `aws-lc-sys` on, plus `ring-io` (pure Rust, `untrusted`) for `sign-rsa` so the modulus size is exact. Rust 1.71. Needs a C compiler, and NASM or `prebuilt-nasm` on Windows x86-64. |
 | `p256` *(opt, `sign-p256-pure`)* | P-256 field and scalar arithmetic in pure Rust (1.9.0), 0.14, over `crypto-bigint` 0.7 and `ctutils`; Rust 1.87 (see the `sign/` section for why). Default features off; `arithmetic` on, so no `ecdsa`, `rfc6979` or `hmac`. No C, no `std`. |
 | `ed25519-dalek` *(opt, `sign-ed25519-pure`)* | Ed25519 in pure Rust (1.8.0), over `curve25519-dalek`. Default features off; `fast` (precomputed tables) and `zeroize` (key wiped on drop) on. No C, no `std`; Rust 1.85. Its `pkcs8` feature is not used. |
+| `curve25519-dalek` *(opt, `kex-x25519-pure`)* | X25519 (1.12.0): the Montgomery ladder and fixed-base multiplication. The same crate `ed25519-dalek` uses, 5.x. Default features off; `precomputed-tables` on (public keys about four times faster). No `digest`, so no `ctutils`. No C, no `std`; Rust 1.85. |
 | `zeroize` *(opt)* | Volatile writes for `wipe` / `wipe_vec`; wiping of the stream types' key copy and buffer, the BLAKE3 keyed MAC state and `_into` failure buffers; enables upstream `zeroize` in `aes`, `aes-gcm`, `sha2`, `argon2`, `blake3` (default on). |
 
 All RustCrypto and BLAKE3 dependencies have their default
@@ -358,9 +360,11 @@ throughput on the AEAD paths.
 
 Documented elsewhere but worth restating in one place:
 
-- **No asymmetric encryption or key exchange** (RSA-OAEP, ECDH,
-  X25519). Signing (1.3.0) and checking (1.4.0) with Ed25519 and RSA
-  are in `sign`, behind features.
+- **No asymmetric encryption** (RSA-OAEP, ECIES). Signing (1.3.0) and
+  checking (1.4.0) with Ed25519 and RSA are in `sign`, and X25519 key
+  exchange (1.12.0) is in `kex`, behind features. `kex` has one
+  handshake (fresh X25519 keys plus a pre-shared key); full protocols
+  with identity keys (Noise, TLS) are for `snow` and `rustls`.
 - **No PGP / GPG**. Use `sequoia-openpgp`.
 - **No TLS**. Use `rustls`.
 - **No general RNG surface**. Use `mod-rand` or `getrandom`

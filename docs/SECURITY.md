@@ -169,6 +169,13 @@ note in `hash` both explicitly forbid `tag == expected` /
   `polyval` 0.6 exception as above). `open` returns `Zeroizing`, and
   a failed `open_into` wipes what it decrypted before the tag check
   and leaves the caller's buffer as it was.
+- **`kex` (1.12.0)**: `X25519SecretKey`, `X25519SharedSecret`, the
+  HKDF output of a handshake and `SessionKeys` are wiped on drop (the
+  feature turns on `zeroize`), and their `Debug` prints no key bytes.
+  A `Handshake` is consumed by `finish`, so its ephemeral secret is
+  wiped as soon as the keys exist. Temporaries inside
+  `curve25519-dalek`'s scalar multiplication live on its stack and are
+  not wiped by crypt-io. Verified by `tests/wipe_on_free.rs`.
 - **No secrets in `Debug`.** The stream types print only the
   algorithm, chunk size, counter and buffered length (1.0.0 printed
   the raw key and buffered plaintext).
@@ -192,6 +199,19 @@ note in `hash` both explicitly forbid `tag == expected` /
   AES-accelerated hardware. **Pick for spec interop or
   AES-NI-only deployments.**
 
+- **X25519** ([RFC 7748], 1.12.0, opt-in feature `kex-x25519-pure`),
+  over `curve25519-dalek`: constant-time ladder, clamped scalars, the
+  top bit of the u-coordinate ignored. A peer key that gives an
+  all-zero result (every low-order point and its non-canonical
+  encodings) is refused. The `Handshake` puts the X25519 result and
+  the pre-shared key through HKDF-SHA256 (pre-shared key as salt) with
+  both public keys and a caller context in the info, and gives one key
+  per direction. The keys stay secret if either the pre-shared key or
+  the X25519 exchange holds, so a leaked pre-shared key does not
+  expose past sessions. It does not authenticate a peer beyond
+  "holds the pre-shared key", and confirms that only when the first
+  message under the new keys opens. Details in [`KEX.md`](KEX.md).
+
 - **AES-256-GCM-SIV** ([RFC 8452], 1.11.0, opt-in feature
   `aead-aes-gcm-siv`). Its own handle, `aead::AesGcmSiv`, with a
   nonce the caller supplies. Deterministic: the same key, nonce,
@@ -204,6 +224,7 @@ note in `hash` both explicitly forbid `tag == expected` /
 
 [RFC 8439]: https://datatracker.ietf.org/doc/html/rfc8439
 [RFC 8452]: https://datatracker.ietf.org/doc/html/rfc8452
+[RFC 7748]: https://datatracker.ietf.org/doc/html/rfc7748
 [NIST SP 800-38D]: https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-38d.pdf
 
 ### Hashing: BLAKE3 (default) + SHA-256 / SHA-512
@@ -402,10 +423,13 @@ and confidentiality against:
   large enough to run Grover on 256-bit symmetric keys (~2^128
   effective work). Not currently a threat; not in scope for
   1.0.
-- **Post-quantum asymmetric** algorithms (Kyber, Dilithium) and
-  asymmetric encryption or key exchange. The only asymmetric
-  operation crypt-io offers is signing (1.3.0, opt-in). Use a
-  focused crate for the rest.
+- **Post-quantum asymmetric** algorithms (ML-KEM, ML-DSA) and
+  asymmetric encryption. The asymmetric operations crypt-io offers
+  are signing (1.3.0, opt-in) and X25519 key exchange (1.12.0,
+  opt-in). A hybrid X25519 + ML-KEM-768 handshake is designed in
+  [`KEX.md`](KEX.md) but not built. Until then, a quantum attacker who
+  recorded `kex` traffic and later also gets the pre-shared key can
+  decrypt it.
 
 ### Trust boundaries
 
@@ -481,13 +505,13 @@ Coverage as of 1.7.0 (`cargo test --all-features`, stable):
 | Integration tests | 129 | Streaming, `_into` APIs, sealed format, signatures, OTP, WebAuthn, regressions, wiping and allocation bounds |
 | Doctests | 56 | Public items with runnable examples |
 | Timing tests | 3 | P-256 signing, fixed against random keys and nonces (dudect-style, release build, run in CI), and a control that must catch a variable-time inversion |
-| `cargo-fuzz` targets | 14 | AEAD encrypt / decrypt, AES-256-GCM-SIV against AWS-LC, stream decrypt and random access, hashes, MACs, HKDF, Argon2 PHC parsing, COSE keys, OTP checks, `_into` differential |
-| Known-answer and conformance vectors | | RFC 8439, NIST GCM, RFC 8452 (AES-256-GCM-SIV, and byte-for-byte against AWS-LC), FIPS 180-4, RFC 4231, RFC 5869, BLAKE3 official, RFC 8018 / 7677 (PBKDF2), RFC 8032, NIST CAVP (RSA SigVer15, P-256), Wycheproof (Ed25519, RSA PKCS#1 v1.5, P-256 DER and P1363), RFC 4226 / 6238 (SHA-1, SHA-256, SHA-512 rows), RFC 2202, WebAuthn Level 3, frozen stream-format vectors |
+| `cargo-fuzz` targets | 15 | AEAD encrypt / decrypt, AES-256-GCM-SIV and X25519 against AWS-LC, stream decrypt and random access, hashes, MACs, HKDF, Argon2 PHC parsing, COSE keys, OTP checks, `_into` differential |
+| Known-answer and conformance vectors | | RFC 8439, NIST GCM, RFC 8452 (AES-256-GCM-SIV, and byte-for-byte against AWS-LC), FIPS 180-4, RFC 4231, RFC 5869, BLAKE3 official, RFC 8018 / 7677 (PBKDF2), RFC 8032, NIST CAVP (RSA SigVer15, P-256), Wycheproof (Ed25519, RSA PKCS#1 v1.5, P-256 DER and P1363), RFC 7748 (X25519, including 1000 iterations), Wycheproof X25519 (all 518 cases), RFC 4226 / 6238 (SHA-1, SHA-256, SHA-512 rows), RFC 2202, WebAuthn Level 3, frozen stream-format vectors |
 
 Each release also runs a short fuzz pass over the targets it touched
 (1.6.0: `argon2_parse`, `stream_decrypt`, `aead_decrypt`, `cose_key`,
 120 s each; 1.7.0: `otp_check`, which also compares HMAC-SHA1 with
-AWS-LC, and `mac`, 180 s each; 1.10.0: `stream_random_access`, 900 s; 1.11.0: `aes_gcm_siv`, 900 s).
+AWS-LC, and `mac`, 180 s each; 1.10.0: `stream_random_access`, 900 s; 1.11.0: `aes_gcm_siv`, 900 s; 1.12.0: `x25519`, against AWS-LC, 600 s).
 
 Per-release [`docs/release/`](release/) notes document the
 verification matrix at each phase. The full per-suite measured
