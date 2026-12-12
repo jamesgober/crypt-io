@@ -22,9 +22,9 @@ use core::fmt;
 
 // `sha2` and `sha1` re-export the same `digest` crate; take it from
 // whichever is in the build.
-#[cfg(not(any(feature = "hash-sha2", feature = "stream")))]
+#[cfg(not(any(feature = "hash-sha2", feature = "stream", feature = "kex-x25519-pure")))]
 use sha1::digest;
-#[cfg(any(feature = "hash-sha2", feature = "stream"))]
+#[cfg(any(feature = "hash-sha2", feature = "stream", feature = "kex-x25519-pure"))]
 use sha2::digest;
 
 use digest::Digest;
@@ -121,7 +121,7 @@ impl<D, const B: usize> fmt::Debug for Hmac<D, B> {
 /// bytes, which HMAC pads to the same block as an empty key.
 ///
 /// The caller checks `out.len() <= 255 * HashLen`.
-#[cfg(any(feature = "kdf-hkdf", feature = "stream"))]
+#[cfg(any(feature = "kdf-hkdf", feature = "stream", feature = "kex-x25519-pure"))]
 pub(crate) fn hkdf<D: Digest + Clone, const B: usize>(
     salt: Option<&[u8]>,
     ikm: &[u8],

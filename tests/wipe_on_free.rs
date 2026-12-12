@@ -153,6 +153,48 @@ fn secrets_do_not_survive_in_freed_memory() {
         );
     }
 
+    // X25519 (1.12.0): the secret key, the shared secret and both
+    // session keys are wiped when dropped.
+    #[cfg(feature = "kex-x25519-pure")]
+    {
+        use crypt_io::kex::{Handshake, Role, X25519SecretKey};
+        let secret = *b"crypt-io x25519 secret marker 01";
+        set_marker(&secret);
+        assert_eq!(
+            freed_with_marker(|| {
+                let key = Box::new(X25519SecretKey::from_bytes(&secret));
+                let shared = Box::new(key.diffie_hellman(&key.public_key()).unwrap());
+                drop(key);
+                set_marker(shared.as_bytes());
+                drop(shared);
+            }),
+            0,
+            "X25519 secret or shared secret left in freed memory"
+        );
+
+        let psk = [0x33u8; 32];
+        let a = Handshake::with_secret(Role::Initiator, X25519SecretKey::from_bytes(&[1u8; 32]));
+        let b = Handshake::with_secret(Role::Responder, X25519SecretKey::from_bytes(&[2u8; 32]));
+        let pa = *a.public_key();
+        let keys = Box::new(a.finish(b.public_key(), &psk, b"wipe test").unwrap());
+        drop(b);
+        let b = Handshake::with_secret(Role::Responder, X25519SecretKey::from_bytes(&[2u8; 32]));
+        let peer = Box::new(b.finish(&pa, &psk, b"wipe test").unwrap());
+        assert_eq!(keys.send_key(), peer.receive_key());
+        set_marker(keys.send_key());
+        assert_eq!(
+            freed_with_marker(|| drop(keys)),
+            0,
+            "session key left in freed memory"
+        );
+        set_marker(peer.send_key());
+        assert_eq!(
+            freed_with_marker(|| drop(peer)),
+            0,
+            "session key left in freed memory"
+        );
+    }
+
     #[cfg(all(feature = "stream", feature = "aead-chacha20"))]
     {
         use crypt_io::{Algorithm, stream};

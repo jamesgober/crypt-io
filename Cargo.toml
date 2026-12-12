@@ -1,6 +1,6 @@
 [package]
 name = "crypt-io"
-version = "1.11.1"
+version = "1.12.0"
 edition = "2024"
 rust-version = "1.85"
 readme = "README.md"
@@ -10,7 +10,7 @@ authors = [
     "James Gober <me@jamesgober.com>"
 ]
 
-description = "AEAD encryption (ChaCha20-Poly1305, AES-256-GCM, AES-256-GCM-SIV), hashing (BLAKE3, SHA-2), MAC (HMAC, BLAKE3 keyed), KDF (HKDF, Argon2id, PBKDF2) and opt-in signatures and checks (Ed25519, RSA, ECDSA P-256, WebAuthn COSE keys) plus HOTP/TOTP for Rust. Algorithm-agile. RustCrypto-backed primitives with REPS discipline. Simple API. Sub-microsecond throughput."
+description = "AEAD encryption (ChaCha20-Poly1305, AES-256-GCM, AES-256-GCM-SIV), hashing (BLAKE3, SHA-2), MAC (HMAC, BLAKE3 keyed), KDF (HKDF, Argon2id, PBKDF2) and opt-in signatures and checks (Ed25519, RSA, ECDSA P-256, WebAuthn COSE keys) plus HOTP/TOTP and X25519 key exchange for Rust. Algorithm-agile. RustCrypto-backed primitives with REPS discipline. Simple API. Sub-microsecond throughput."
 
 # 5 keywords for search optimization
 keywords = [
@@ -141,6 +141,12 @@ sign-ed25519-pure = ["dep:ed25519-dalek"]
 # the crate keeps 1.85.
 sign-p256-pure = ["dep:p256", "hash-sha2", "zeroize"]
 
+# Key exchange (1.12.0): X25519 (RFC 7748) and a handshake that mixes
+# fresh X25519 keys with a pre-shared key into one key per direction
+# (HKDF-SHA256), in the `kex` module. Pure Rust over `curve25519-dalek`,
+# no C compiler, no `std`. Turns on `zeroize`: keys are wiped on drop.
+kex-x25519-pure = ["dep:curve25519-dalek", "dep:sha2", "zeroize"]
+
 # One-time passwords (1.5.0): HOTP (RFC 4226) and TOTP (RFC 6238) with
 # HMAC-SHA1, which every authenticator app uses. Legacy HMAC-SHA1 lives
 # only in the `otp` module. Pure Rust since 1.7.0 (crypt-io's own HMAC
@@ -217,6 +223,10 @@ ed25519-dalek = { version = "3", optional = true, default-features = false, feat
 # RFC 6979 nonces (on crypt-io's own HMAC-SHA256, no `ecdsa`, `rfc6979`
 # or `hmac` crate), and the key and PKCS#8 encodings are in-crate.
 p256 = { version = "0.14", optional = true, default-features = false, features = ["arithmetic"] }
+# X25519 (`kex-x25519-pure`, 1.12.0): the curve crate `ed25519-dalek`
+# already brings in. `precomputed-tables` makes public-key generation
+# (once per handshake) about four times faster.
+curve25519-dalek = { version = "5", optional = true, default-features = false, features = ["precomputed-tables"] }
 
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }

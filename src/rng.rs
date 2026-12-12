@@ -24,7 +24,8 @@ use crate::error::{Error, Result};
         feature = "aead-chacha20",
         feature = "aead-aes-gcm",
         feature = "kdf-argon2",
-        feature = "sign-p256-pure"
+        feature = "sign-p256-pure",
+        feature = "kex-x25519-pure"
     )),
     allow(dead_code)
 )]

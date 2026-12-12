@@ -105,6 +105,9 @@
     - [`EcdsaP256PublicKey` (1.5.0)](#ecdsap256publickey)
     - [`EcdsaP256SigningKey` (1.9.0)](#ecdsap256signingkey)
     - [`CosePublicKey` (1.5.0)](#cosepublickey)
+  - [`kex` module (X25519 and handshake, 1.12.0)](#kex-module)
+    - [`Handshake`](#handshake)
+    - [`X25519SecretKey` / `X25519PublicKey`](#x25519secretkey--x25519publickey)
   - [`wipe` / `wipe_vec` (1.2.0)](#wipe--wipe_vec)
   - [`Tag`](#tag)
   - [`Error`](#error)
@@ -124,7 +127,7 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-crypt-io = "1.11"
+crypt-io = "1.12"
 ```
 
 ### Install via terminal
@@ -172,6 +175,7 @@ surface. Defaults give the full toolkit.
 | `sign-p256` |  | 1.5.0. [`sign::EcdsaP256PublicKey`](#ecdsap256publickey) (verify only) and the `ES256` case of [`sign::CosePublicKey`](#cosepublickey). Same cost as `sign-ed25519`. |
 | `sign-p256-pure` |  | 1.9.0, needs Rust 1.87. [`sign::EcdsaP256SigningKey`](#ecdsap256signingkey) (RFC 6979 deterministic signing, PKCS#8, for Web Push VAPID and JOSE `ES256`), and the same [`sign::EcdsaP256PublicKey`](#ecdsap256publickey) and `ES256` COSE case as `sign-p256`, in pure Rust (`p256`): no C compiler, no `std`, same answers as `sign-p256`. |
 | `sign-all` |  | 1.3.0. Every signature feature (`sign-ed25519`, `sign-rsa`, and since 1.5.0 `sign-p256`). |
+| `kex-x25519-pure` |  | 1.12.0. [`kex`](#kex-module): X25519 (RFC 7748) and a [`Handshake`](#handshake) that mixes fresh X25519 keys with a pre-shared key into one key per direction. Pure Rust (`curve25519-dalek`), no C compiler, no `std`; turns on `zeroize`. |
 | `otp` |  | 1.5.0. [`otp`](#otp-module): HOTP, TOTP, legacy HMAC-SHA1. Pure Rust since 1.7.0 (crypt-io's HMAC over `sha1`); 1.5 and 1.6 used AWS-LC. Turns on `std`. |
 | `prebuilt-nasm` |  | 1.3.0. Windows x86-64 without NASM: use the assembled objects shipped with `aws-lc-sys`. Does nothing without a feature that pulls AWS-LC (`sign-*`, `aead-aws-lc`). |
 | `stream` | ✅ | [`StreamEncryptor`](#streamencryptor) / [`StreamDecryptor`](#streamdecryptor) + [`encrypt_file`](#streamencrypt_file) / [`decrypt_file`](#streamdecrypt_file), and random access with [`ChunkDecryptor`](#chunkdecryptor) / [`StreamReader`](#streamreader) (1.10.0). Pulls both AEAD backends and HKDF-SHA256 (format v2 key schedule). |
@@ -2669,6 +2673,126 @@ the signature counter.
 
 ---
 
+### `kex` module
+
+New in 1.12.0, feature `kex-x25519-pure`. X25519 key agreement
+([RFC 7748](https://datatracker.ietf.org/doc/html/rfc7748)) and a
+handshake that turns fresh X25519 keys plus a pre-shared key into one
+key per direction. Pure Rust over `curve25519-dalek` (the curve crate
+`ed25519-dalek` already uses): no C compiler, no `std`. The feature
+turns on `zeroize`. See [`KEX.md`](KEX.md) for the derivation, the
+reasoning, and the post-quantum plan.
+
+```rust
+#[cfg(feature = "kex-x25519-pure")]
+pub mod kex {
+    pub const X25519_KEY_LEN: usize = 32;
+    pub const MIN_PSK_LEN: usize = 32;
+
+    pub struct X25519SecretKey;      // wiped on drop, Debug redacted
+    pub struct X25519PublicKey;      // Copy, Eq, Hash
+    pub struct X25519SharedSecret;   // wiped on drop, never all zero
+    pub enum Role { Initiator, Responder }
+    pub struct Handshake;            // one per connection
+    pub struct SessionKeys;          // wiped on drop
+}
+```
+
+#### `Handshake`
+
+```rust
+impl Handshake {
+    #[cfg(any(feature = "std", feature = "getrandom"))]
+    pub fn new(role: Role) -> Result<Self>;
+    pub fn with_secret(role: Role, secret: X25519SecretKey) -> Self;
+    pub const fn public_key(&self) -> &X25519PublicKey;
+    pub const fn role(&self) -> Role;
+    pub fn finish(self, peer: &X25519PublicKey, psk: &[u8], context: &[u8]) -> Result<SessionKeys>;
+}
+
+impl SessionKeys {
+    pub const fn send_key(&self) -> &[u8; 32];
+    pub const fn receive_key(&self) -> &[u8; 32];
+    pub const fn session_id(&self) -> &[u8; 32];
+}
+```
+
+For two services that already share a secret and want forward secrecy
+on their link. Each side makes a `Handshake` per connection, sends its
+32-byte public key, and calls `finish` with the peer's key, the shared
+secret and a `context` naming the protocol. Both sides get the same two
+keys: the initiator's `send_key` is the responder's `receive_key`, and
+the other way round.
+
+```rust
+# #[cfg(all(feature = "kex-x25519-pure", feature = "aead-chacha20", feature = "std"))] {
+use crypt_io::Crypt;
+use crypt_io::kex::{Handshake, Role};
+
+let psk = [7u8; 32];
+let client = Handshake::new(Role::Initiator)?;
+let server = Handshake::new(Role::Responder)?;
+let (client_public, server_public) = (*client.public_key(), *server.public_key());
+
+let client_keys = client.finish(&server_public, &psk, b"media link v1")?;
+let server_keys = server.finish(&client_public, &psk, b"media link v1")?;
+
+let crypt = Crypt::new();
+let sealed = crypt.encrypt(client_keys.send_key(), b"hello")?;
+assert_eq!(crypt.decrypt(server_keys.receive_key(), &sealed)?, b"hello");
+# }
+# Ok::<(), crypt_io::Error>(())
+```
+
+- The handshake does not prove the peer holds the pre-shared key. The
+  first message sealed under the new keys does: it opens only on a peer
+  that derived the same keys. Treat a failed first open as a failed
+  handshake.
+- `finish` consumes the handshake, and the ephemeral secret is wiped.
+  `with_secret` is for builds without a random source and for tests;
+  never reuse an ephemeral key.
+- `session_id` is a shared, non-secret 32-byte value for logs,
+  associated data, or a signature that ties the session to a long-term
+  identity key.
+
+Errors (all `InvalidInput`): `psk` shorter than 32 bytes, empty
+`context`, `peer` equal to this side's own public key, or a low-order
+`peer` (all-zero shared secret). `new` can return `RandomFailure`.
+
+#### `X25519SecretKey` / `X25519PublicKey`
+
+```rust
+impl X25519SecretKey {
+    #[cfg(any(feature = "std", feature = "getrandom"))]
+    pub fn generate() -> Result<Self>;
+    pub fn from_bytes(bytes: &[u8; 32]) -> Self;
+    pub fn to_bytes(&self) -> Zeroizing<[u8; 32]>;
+    pub fn public_key(&self) -> X25519PublicKey;
+    pub fn diffie_hellman(&self, peer: &X25519PublicKey) -> Result<X25519SharedSecret>;
+}
+
+impl X25519PublicKey {
+    pub const fn from_bytes(bytes: [u8; 32]) -> Self;   // also From<[u8; 32]>
+    pub const fn as_bytes(&self) -> &[u8; 32];
+    pub const fn to_bytes(&self) -> [u8; 32];
+}
+
+impl X25519SharedSecret {
+    pub const fn as_bytes(&self) -> &[u8; 32];
+}
+```
+
+Plain X25519, for protocols that need it directly. Any 32 bytes are a
+secret key (clamped when used) and any 32 bytes are a public key (the
+top bit is ignored, as RFC 7748 says). `diffie_hellman` returns
+`InvalidInput` when the result is all zero, which is exactly when the
+peer key is a low-order point. Run the shared secret through a KDF with
+both public keys before using it as a key, or use `Handshake`.
+
+<a href="#top">↑ TOP</a>
+
+<hr>
+
 ### `wipe` / `wipe_vec`
 
 ```rust
@@ -2854,6 +2978,13 @@ From `crypt_io::kdf`:
 | `ARGON2_DEFAULT_OUTPUT_LEN` | `32` | Default Argon2id derived-key length. | `kdf-argon2` |
 | `ARGON2_DEFAULT_SALT_LEN` | `16` | Default Argon2id salt length (PHC-recommended minimum). | `kdf-argon2` |
 
+From `crypt_io::kex`:
+
+| Constant | Value | Meaning | Feature |
+|---|---|---|---|
+| `X25519_KEY_LEN` | `32` | Bytes of X25519 keys, shared secrets, session keys and session ids (1.12.0). | `kex-x25519-pure` |
+| `MIN_PSK_LEN` | `32` | Shortest pre-shared key `Handshake::finish` takes (1.12.0). | `kex-x25519-pure` |
+
 From `crypt_io::stream`:
 
 | Constant | Value | Meaning | Feature |
@@ -2912,6 +3043,8 @@ caller's responsibility to keep AAD addressable on the decrypt side
   practice) / KDF parameter, PHC or policy failure.
 - **`Io`** *(1.1.0)* — file-helper I/O failure.
 - **`InvalidInput`** *(1.1.0)* — an argument the call cannot accept.
+  Since 1.12.0 also a low-order X25519 peer key (all-zero shared
+  secret) and a refused handshake input.
 - **`LimitExceeded`** *(1.1.0)* — an encrypt-side size limit (or,
   since 1.3.0, a PBKDF2 iteration count above the ceiling); not a sign
   of tampering.

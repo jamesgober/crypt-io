@@ -19,6 +19,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.12.0] - 2026-12-12
+
+X25519 key exchange, and a small handshake for links between services
+that already share a secret. Opt-in, pure Rust. No change to anything
+that exists.
+
+### Added
+
+- Feature `kex-x25519-pure` and the `kex` module. X25519 as RFC 7748
+  defines it (`X25519SecretKey`, `X25519PublicKey`,
+  `X25519SharedSecret`), over `curve25519-dalek`, the curve crate
+  `ed25519-dalek` already brings in. No C compiler, no `std`, Rust
+  1.85. A peer key that gives an all-zero result (the low-order points)
+  is refused. Secret keys, shared secrets and session keys are wiped on
+  drop and never printed.
+- `kex::Handshake`: each side makes a fresh X25519 key per connection
+  and sends the 32-byte public key; `finish` takes the peer's key, the
+  shared secret and a context string, and returns one key for each
+  direction plus a session id. The X25519 result and the shared secret
+  go through HKDF-SHA256 together, so a shared secret that leaks later
+  doesn't expose past sessions, and nobody without it can get the keys.
+  The derivation is in `docs/KEX.md` and is frozen for 1.x. About 45 µs
+  per side on x86-64.
+- `docs/KEX.md`: how the handshake works and why, how to use it on a
+  link, and the design for a later hybrid with ML-KEM-768 (not built
+  yet).
+- Tests: RFC 7748 vectors (including 1000 iterations), all 518
+  Wycheproof X25519 cases, a handshake vector worked out separately in
+  Python, and wipe-on-drop checks. New fuzz target `x25519` compares
+  every key and shared secret with AWS-LC.
+
+---
+
 ## [1.11.1] - 2026-12-09
 
 Fixes and docs for random access into encrypted streams (1.10.0). No
@@ -1879,7 +1912,8 @@ the deliberate stable cut.
 - Feature flags for AEAD (chacha20, aes-gcm), hashing (blake3, sha2), MAC (hmac, blake3 keyed), KDF (hkdf, argon2), stream encryption.
 - Dependencies wired: `mod-rand` for CSPRNG, `error-forge` for errors, optional `log-io` and `metrics-lib`.
 
-[Unreleased]: https://github.com/jamesgober/crypt-io/compare/v1.11.1...HEAD
+[Unreleased]: https://github.com/jamesgober/crypt-io/compare/v1.12.0...HEAD
+[1.12.0]: https://github.com/jamesgober/crypt-io/compare/v1.11.1...v1.12.0
 [1.11.1]: https://github.com/jamesgober/crypt-io/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/jamesgober/crypt-io/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/jamesgober/crypt-io/compare/v1.9.0...v1.10.0

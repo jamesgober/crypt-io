@@ -5,8 +5,8 @@
 //! AEAD encryption (ChaCha20-Poly1305, XChaCha20-Poly1305, AES-256-GCM, and deterministic
 //! AES-256-GCM-SIV behind a feature), hashing (BLAKE3, SHA-2), MAC
 //! (HMAC, BLAKE3 keyed), KDF (HKDF, Argon2id, PBKDF2) and, behind features, signatures
-//! (Ed25519, RSA PKCS#1 v1.5, ECDSA P-256 checks), WebAuthn COSE keys and one-time
-//! passwords (HOTP, TOTP). Algorithm-agile. RustCrypto-backed primitives, with an optional
+//! (Ed25519, RSA PKCS#1 v1.5, ECDSA P-256 checks), WebAuthn COSE keys, one-time
+//! passwords (HOTP, TOTP) and X25519 key exchange. Algorithm-agile. RustCrypto-backed primitives, with an optional
 //! AWS-LC AEAD backend, and REPS discipline. Simple API. Sub-microsecond throughput.
 //!
 //! # Design philosophy
@@ -47,14 +47,19 @@
 //! - **One-time passwords**: HOTP and TOTP with the HMAC-SHA1 authenticator
 //!   apps use, in the `otp` module (feature `otp`, 1.5.0; pure Rust since
 //!   1.7.0). HMAC-SHA1 is legacy and lives only there.
+//! - **Key exchange**: X25519 (RFC 7748) and a handshake that mixes fresh
+//!   X25519 keys with a pre-shared key into one key per direction, for
+//!   links between services that already share a secret. In the `kex`
+//!   module (feature `kex-x25519-pure`, 1.12.0): pure Rust, no `std`.
 //! - **Wiping** buffers that held secrets ([`wipe`], [`wipe_vec`])
 //!
 //! Out of scope (use other crates):
 //!
 //! - **Random utilities** -> use `mod-rand`
 //! - **UUID generation** -> use `id-forge`
-//! - **Asymmetric encryption and key exchange** (RSA-OAEP, ECDH) -> use `rustls` /
-//!   `aws-lc-rs` directly
+//! - **Asymmetric encryption** (RSA-OAEP, ECIES) -> use `aws-lc-rs` directly
+//! - **Full handshake protocols** with identity keys (Noise, TLS) -> use `snow` /
+//!   `rustls`
 //! - **PGP/GPG** -> use `sequoia-openpgp`
 //! - **TLS** -> use `rustls`
 //! - **Key storage** -> use `key-vault`
@@ -141,7 +146,8 @@ mod error;
     feature = "kdf-pbkdf2",
     feature = "stream",
     feature = "otp",
-    feature = "sign-p256-pure"
+    feature = "sign-p256-pure",
+    feature = "kex-x25519-pure"
 ))]
 mod hmac_core;
 #[cfg(any(feature = "std", feature = "getrandom"))]
@@ -180,6 +186,9 @@ pub mod sign;
 
 #[cfg(feature = "otp")]
 pub mod otp;
+
+#[cfg(feature = "kex-x25519-pure")]
+pub mod kex;
 
 pub use crate::error::{Error, Result};
 pub use crate::tag::Tag;

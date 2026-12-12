@@ -43,6 +43,7 @@ features = [
     "sign-all",
     "sign-p256-pure",
     "otp",
+    "kex-x25519-pure",
 ]
 
 # Prevent `cargo` from picking up the main workspace's lockfile.
@@ -141,5 +142,11 @@ doc = false
 [[bin]]
 name = "aes_gcm_siv"
 path = "fuzz_targets/aes_gcm_siv.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "x25519"
+path = "fuzz_targets/x25519.rs"
 test = false
 doc = false
