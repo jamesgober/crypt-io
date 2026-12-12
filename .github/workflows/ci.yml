@@ -138,6 +138,7 @@ jobs:
       - run: cargo build --no-default-features --features sign-ed25519-pure
       - run: cargo build --no-default-features --features sign-p256-pure,std
       - run: cargo build --no-default-features --features aead-aes-gcm-siv
+      - run: cargo build --no-default-features --features kex-x25519-pure
 
   docs-features:
     name: Docs (partial feature sets)
@@ -169,6 +170,7 @@ jobs:
       - run: cargo doc --no-deps --no-default-features --features otp
       - run: cargo doc --no-deps --no-default-features --features aead-aws-lc,aead-aes-gcm,stream
       - run: cargo doc --no-deps --no-default-features --features aead-aes-gcm-siv
+      - run: cargo doc --no-deps --no-default-features --features kex-x25519-pure
 
   # Feature sets on their own: catches a `cfg` that only holds because
   # another feature happens to be on in `--all-features`. 1.6.0 adds a
@@ -192,7 +194,7 @@ jobs:
             features: "sign-p256-pure"
           - rust: "1.87.0"
             features: "sign-p256-pure,std"
-        features: ["sign-ed25519", "sign-ed25519-pure", "sign-ed25519-pure,std,hash-sha2", "sign-rsa", "sign-p256", "sign-p256-pure", "sign-p256-pure,std", "sign-all,hash-sha2", "otp", "otp,zeroize", "kdf-pbkdf2", "kdf-pbkdf2,zeroize,mac-hmac", "std,aead-chacha20,stream", "std,aead-chacha20,aead-aes-gcm,hash-sha2,mac-hmac,kdf-hkdf,kdf-argon2,stream", "aead-aws-lc,aead-chacha20,aead-aes-gcm,stream,zeroize", "aead-aes-gcm-siv", "std,aead-aes-gcm-siv", "preset-minimal"]
+        features: ["sign-ed25519", "sign-ed25519-pure", "sign-ed25519-pure,std,hash-sha2", "sign-rsa", "sign-p256", "sign-p256-pure", "sign-p256-pure,std", "sign-all,hash-sha2", "otp", "otp,zeroize", "kdf-pbkdf2", "kdf-pbkdf2,zeroize,mac-hmac", "std,aead-chacha20,stream", "std,aead-chacha20,aead-aes-gcm,hash-sha2,mac-hmac,kdf-hkdf,kdf-argon2,stream", "aead-aws-lc,aead-chacha20,aead-aes-gcm,stream,zeroize", "aead-aes-gcm-siv", "std,aead-aes-gcm-siv", "kex-x25519-pure", "kex-x25519-pure,std,aead-chacha20", "preset-minimal"]
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@master
@@ -250,6 +252,10 @@ jobs:
       - run: >-
           cargo build --target thumbv7em-none-eabihf --no-default-features
           --features sign-ed25519-pure
+      # Nor does X25519 (no key generation without an RNG).
+      - run: >-
+          cargo build --target thumbv7em-none-eabihf --no-default-features
+          --features kex-x25519-pure
       # Nor does pure-Rust P-256 signing (no key generation without an
       # RNG). It needs Rust 1.87, so not on 1.85.
       - if: matrix.rust != '1.85.0'
@@ -273,7 +279,7 @@ jobs:
   # `sign-p256-pure` must not pull AWS-LC or anything else that builds
   # C. `CC=false` makes any build script that tries fail.
   musl:
-    name: musl, no C compiler (pure-Rust signing)
+    name: musl, no C compiler (pure-Rust signing, X25519)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -288,7 +294,7 @@ jobs:
           targets: x86_64-unknown-linux-musl
       - name: No C in the dependency tree
         run: |
-          if cargo tree --target x86_64-unknown-linux-musl --no-default-features --features sign-ed25519-pure,sign-p256-pure,std,hash-sha2 -e normal,build --prefix none | grep -E '^(aws-lc|cc) '; then
+          if cargo tree --target x86_64-unknown-linux-musl --no-default-features --features sign-ed25519-pure,sign-p256-pure,kex-x25519-pure,std,hash-sha2 -e normal,build --prefix none | grep -E '^(aws-lc|cc) '; then
             echo "::error::pure-Rust signing pulls a C build"
             exit 1
           fi
@@ -297,6 +303,10 @@ jobs:
           CC: "false"
           CC_x86_64_unknown_linux_musl: "false"
       - run: cargo build --target x86_64-unknown-linux-musl --no-default-features --features sign-ed25519-pure,std,hash-sha2
+        env:
+          CC: "false"
+          CC_x86_64_unknown_linux_musl: "false"
+      - run: cargo build --target x86_64-unknown-linux-musl --no-default-features --features kex-x25519-pure,std
         env:
           CC: "false"
           CC_x86_64_unknown_linux_musl: "false"
@@ -314,13 +324,13 @@ jobs:
       - if: matrix.rust == '1.85.0'
         run: >-
           cargo test --target x86_64-unknown-linux-musl --no-default-features
-          --features sign-ed25519-pure,std,hash-sha2,zeroize
-          --test sign --test verify --test otp_webauthn --test wipe_on_free
+          --features sign-ed25519-pure,kex-x25519-pure,std,hash-sha2,zeroize
+          --test sign --test verify --test otp_webauthn --test kex --test wipe_on_free
       - if: matrix.rust != '1.85.0'
         run: >-
           cargo test --target x86_64-unknown-linux-musl --no-default-features
-          --features sign-ed25519-pure,sign-p256-pure,std,hash-sha2,zeroize
-          --test sign --test verify --test otp_webauthn --test wipe_on_free
+          --features sign-ed25519-pure,sign-p256-pure,kex-x25519-pure,std,hash-sha2,zeroize
+          --test sign --test verify --test otp_webauthn --test kex --test wipe_on_free
 
   miri:
     name: Miri (subset)

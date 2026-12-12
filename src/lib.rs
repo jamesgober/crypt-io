@@ -141,7 +141,8 @@ mod error;
     feature = "kdf-pbkdf2",
     feature = "stream",
     feature = "otp",
-    feature = "sign-p256-pure"
+    feature = "sign-p256-pure",
+    feature = "kex-x25519-pure"
 ))]
 mod hmac_core;
 #[cfg(any(feature = "std", feature = "getrandom"))]
@@ -180,6 +181,9 @@ pub mod sign;
 
 #[cfg(feature = "otp")]
 pub mod otp;
+
+#[cfg(feature = "kex-x25519-pure")]
+pub mod kex;
 
 pub use crate::error::{Error, Result};
 pub use crate::tag::Tag;

@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-    <b>AEAD encryption, hashing, message authentication, key derivation and signatures for Rust</b>
+    <b>AEAD encryption, hashing, message authentication, key derivation, signatures and key exchange for Rust</b>
     <br>
     <i>Algorithm-agile. RustCrypto-backed primitives. Simple API. REPS-disciplined.</i>
 </p>
@@ -29,7 +29,7 @@
 </p>
 
 <p>
-    Unlike monolithic crypto crates that try to be everything, <strong>crypt-io</strong> stays focused. No asymmetric encryption or key exchange, no PGP, no TLS — those are different problems best solved by purpose-built crates. Signatures (Ed25519, RSA) are available behind opt-in features since 1.3.0. <strong>crypt-io</strong> is the foundation primitive that handles the 95% case with a clean API where the easy path is also the secure path: constant-time verification for MACs, fresh nonces per call for AEAD, redaction-clean errors, and a hash module that deliberately won't let you accidentally use a raw hash as a MAC.
+    Unlike monolithic crypto crates that try to be everything, <strong>crypt-io</strong> stays focused. No asymmetric encryption, no PGP, no TLS — those are different problems best solved by purpose-built crates. Signatures (Ed25519, RSA) are available behind opt-in features since 1.3.0, and X25519 key exchange since 1.12.0. <strong>crypt-io</strong> is the foundation primitive that handles the 95% case with a clean API where the easy path is also the secure path: constant-time verification for MACs, fresh nonces per call for AEAD, redaction-clean errors, and a hash module that deliberately won't let you accidentally use a raw hash as a MAC.
 </p>
 
 <hr>
@@ -340,6 +340,19 @@ HOTP (RFC 4226) and TOTP (RFC 6238) with HMAC-SHA1, which every authenticator ap
 
 The signing features (except `sign-ed25519-pure` and `sign-p256-pure`) and `aead-aws-lc` use AWS-LC (through `aws-lc-rs`, the backend tls-net uses), which is C and assembly: they need a C compiler, and on Windows x86-64 either NASM or the `prebuilt-nasm` feature. The first build takes about 15 to 25 seconds longer. The default build does not include them and stays pure Rust. Private keys are cleansed when dropped, `Debug` never prints them, and RSA keys below 2048 bits are refused.
 
+### Key exchange: X25519 with a pre-shared key (opt-in, 1.12.0)
+
+```rust,ignore
+use crypt_io::kex::{Handshake, Role};
+
+let hs = Handshake::new(Role::Initiator)?;              // fresh X25519 key for this connection
+send(hs.public_key().as_bytes());                       // 32 bytes to the peer
+let keys = hs.finish(&peer_public, &psk, b"media link v1")?;
+// keys.send_key() seals what you send, keys.receive_key() opens what you get
+```
+
+For two services that already share a secret and want forward secrecy on the link: if the shared secret leaks later, recorded traffic stays sealed. Each side makes a fresh X25519 key per connection, and the X25519 result and the shared secret go through HKDF-SHA256 into one key per direction, bound to both public keys and to a context string that names your protocol. The first message sealed under the new keys proves the peer has the same shared secret. Plain X25519 (RFC 7748) is there too (`X25519SecretKey::diffie_hellman`). Low-order peer keys are refused, and keys are wiped on drop. Feature `kex-x25519-pure`: pure Rust over `curve25519-dalek`, no C compiler, no `std`. See [`docs/KEX.md`](docs/KEX.md) for the details and the plan for a post-quantum hybrid with ML-KEM-768.
+
 ### Usage limits
 
 - **Single-shot ChaCha20-Poly1305 / AES-256-GCM:** at most 2^32 messages per key (random 96-bit nonces). Use XChaCha20-Poly1305 above that.
@@ -386,13 +399,14 @@ What we explicitly do NOT do:
 - Hashing for integrity checks, fingerprinting, content-addressed storage
 - HMAC signatures for outgoing requests (AWS SigV4, JWT HS256/HS512, webhooks)
 - DKIM and JWT signing with Ed25519 or RSA, and SCRAM-SHA-256 client authentication (PBKDF2)
+- Forward-secret keys for service-to-service links that share a secret (X25519 + pre-shared key)
 - Composing with `key-vault` for in-memory key handling
 
 **Wrong fit:**
 
 - TLS connections — use [`rustls`](https://crates.io/crates/rustls)
 - OpenPGP interop — use [`sequoia-openpgp`](https://crates.io/crates/sequoia-openpgp)
-- Key exchange — use [`x25519-dalek`](https://crates.io/crates/x25519-dalek)
+- Full handshake protocols with identity keys (Noise, TLS) — use [`snow`](https://crates.io/crates/snow) or [`rustls`](https://crates.io/crates/rustls)
 - Random number generation — use [`mod-rand`](https://crates.io/crates/mod-rand)
 
 <hr>
@@ -425,9 +439,10 @@ Reproduce: `cargo bench --all-features` (numbers vary by hardware — see PERFOR
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — module layout, algorithm dispatch, dependency rationale.
 - [`docs/PLATFORM-NOTES.md`](docs/PLATFORM-NOTES.md) — hardware acceleration per platform + cross-compile guide.
 - [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) — measured throughput, contract-check matrix, parameter-choice guidance.
+- [`docs/KEX.md`](docs/KEX.md) — the X25519 handshake: derivation, reasoning, and the ML-KEM-768 hybrid plan.
 - [`docs/FILE_FORMAT.md`](docs/FILE_FORMAT.md) — stream (v1, v2) and sealed wire format specs, with test vectors.
 - [`CHANGELOG.md`](CHANGELOG.md) — per-version Added / Changed / Security entries.
-- [`docs/release/`](docs/release) — per-release notes (`v0.2.0.md`, `v0.3.0.md`, …, `v1.11.1.md`).
+- [`docs/release/`](docs/release) — per-release notes (`v0.2.0.md`, `v0.3.0.md`, …, `v1.12.0.md`).
 
 <hr>
 
