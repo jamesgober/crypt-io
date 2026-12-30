@@ -328,6 +328,12 @@ note in `hash` both explicitly forbid `tag == expected` /
   need signatures to bind one message should do the same. Every case of
   Wycheproof's RSA PKCS#1 v1.5 SHA-256 (2048-bit) and Ed25519 files
   behaves as expected (`tests/verify.rs`).
+- **Both backends give the same answer.** Every Wycheproof Ed25519 and
+  P-256 SHA-256 case (DER and `r || s`) runs through the AWS-LC and the
+  pure-Rust checks side by side, and the two must agree on each one,
+  "acceptable" cases included (`wycheproof_both_backends` in
+  `src/sign/`). CI also runs the published vectors on a build with the
+  pure-Rust backends alone and no AWS-LC in it.
 - **1024-bit RSA is check-only and opt-in.**
   `RsaPublicKey::from_der_allow_1024` exists because RFC 8301 requires
   DKIM verifiers to accept 1024-bit keys. Treat such a pass as weaker

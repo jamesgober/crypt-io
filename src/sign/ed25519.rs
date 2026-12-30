@@ -740,3 +740,59 @@ mod cross_backend {
         assert_eq!(accepted, 10);
     }
 }
+
+#[cfg(all(test, feature = "sign-ed25519", feature = "sign-ed25519-pure"))]
+// Generated data shared with tests/: held to the test files' lints, not the library's.
+#[allow(clippy::pedantic, clippy::all)]
+#[path = "../../tests/data/verify_vectors.rs"]
+mod wycheproof_vectors;
+
+/// Every Wycheproof Ed25519 case through both backends at once: each must
+/// give the published verdict, and the two must agree on every case,
+/// "acceptable" ones included.
+#[cfg(all(test, feature = "sign-ed25519", feature = "sign-ed25519-pure"))]
+#[allow(clippy::unwrap_used)]
+mod wycheproof_both_backends {
+    use super::wycheproof_vectors as vectors;
+    use super::{ED25519_PUBLIC_KEY_LEN, ED25519_SIGNATURE_LEN, aws, pure};
+    use alloc::vec::Vec;
+
+    fn h(s: &str) -> Vec<u8> {
+        hex::decode(s).unwrap()
+    }
+
+    #[test]
+    fn every_case() {
+        let (mut valid, mut invalid, mut acceptable) = (0, 0, 0);
+        for g in vectors::WYCHEPROOF_ED25519 {
+            let key: [u8; ED25519_PUBLIC_KEY_LEN] = h(g.public_key).try_into().unwrap();
+            let a = aws::PublicKey::from_bytes(&key).unwrap();
+            let p = pure::PublicKey::from_bytes(&key).unwrap();
+            for &(id, message, signature, result) in g.tests {
+                let m = h(message);
+                let (on_aws, on_pure) = match <[u8; ED25519_SIGNATURE_LEN]>::try_from(h(signature))
+                {
+                    Ok(s) => (a.check(&m, &s), p.check(&m, &s)),
+                    // The public check refuses any other length first.
+                    Err(_) => (false, false),
+                };
+                assert_eq!(
+                    on_aws, on_pure,
+                    "tcId {id}: AWS-LC {on_aws}, pure {on_pure}"
+                );
+                match result {
+                    "valid" => {
+                        assert!(on_aws, "tcId {id} refused");
+                        valid += 1;
+                    }
+                    "invalid" => {
+                        assert!(!on_aws, "tcId {id} accepted");
+                        invalid += 1;
+                    }
+                    _ => acceptable += 1,
+                }
+            }
+        }
+        assert!(valid > 0 && invalid > 0, "{valid} {invalid} {acceptable}");
+    }
+}
