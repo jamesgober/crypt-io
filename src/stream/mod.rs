@@ -101,11 +101,11 @@
 //!   (4,096) of those.
 #![cfg_attr(
     any(feature = "std", feature = "getrandom"),
-    doc = "   See [`StreamEncryptor`](StreamEncryptor#limits)."
+    doc = "  See [`StreamEncryptor`](StreamEncryptor#limits)."
 )]
 #![cfg_attr(
     not(any(feature = "std", feature = "getrandom")),
-    doc = "   See `StreamEncryptor`."
+    doc = "  See `StreamEncryptor`."
 )]
 //! - **Early output is not end-authenticated.** Plaintext returned by
 //!   [`StreamDecryptor::update`] is authentic chunk by chunk, but

@@ -854,3 +854,72 @@ mod cross_backend {
         assert_eq!(same_checks(&public, message, &sigs), Some((2, 2)));
     }
 }
+
+#[cfg(all(test, feature = "sign-p256", feature = "sign-p256-pure"))]
+// Generated data shared with tests/: held to the test files' lints, not the library's.
+#[allow(clippy::pedantic, clippy::all)]
+#[path = "../../tests/data/v15_vectors.rs"]
+mod wycheproof_vectors;
+
+/// Every Wycheproof ECDSA P-256 SHA-256 case (DER and fixed `r || s`)
+/// through both backends at once: each must give the published verdict,
+/// and the two must agree on every case.
+#[cfg(all(test, feature = "sign-p256", feature = "sign-p256-pure"))]
+#[allow(clippy::unwrap_used)]
+mod wycheproof_both_backends {
+    use super::wycheproof_vectors as vectors;
+    use super::{aws, pure};
+    use alloc::vec::Vec;
+
+    fn h(s: &str) -> Vec<u8> {
+        hex::decode(s).unwrap()
+    }
+
+    fn run(groups: &[vectors::WycheEcdsaGroup], der: bool) -> (usize, usize, usize) {
+        let (mut valid, mut invalid, mut acceptable) = (0, 0, 0);
+        for g in groups {
+            for key in [h(g.sec1), h(g.spki)] {
+                let a = aws::PublicKey::parse(&key).unwrap();
+                let p = pure::PublicKey::parse(&key).unwrap();
+                for &(id, message, signature, result) in g.tests {
+                    let (m, s) = (h(message), h(signature));
+                    let (on_aws, on_pure) = if der {
+                        (a.check_der(&m, &s), p.check_der(&m, &s))
+                    } else {
+                        (a.check_fixed(&m, &s), p.check_fixed(&m, &s))
+                    };
+                    assert_eq!(
+                        on_aws, on_pure,
+                        "tcId {id}: AWS-LC {on_aws}, pure {on_pure}"
+                    );
+                    match result {
+                        "valid" => {
+                            assert!(on_aws, "tcId {id} refused");
+                            valid += 1;
+                        }
+                        "invalid" => {
+                            assert!(!on_aws, "tcId {id} accepted");
+                            invalid += 1;
+                        }
+                        _ => acceptable += 1,
+                    }
+                }
+            }
+        }
+        (valid, invalid, acceptable)
+    }
+
+    #[test]
+    fn der_signatures() {
+        let (valid, invalid, acceptable) = run(vectors::WYCHEPROOF_P256_DER, true);
+        assert!(valid > 0 && invalid > 0);
+        assert_eq!(acceptable, 0);
+    }
+
+    #[test]
+    fn fixed_signatures() {
+        let (valid, invalid, acceptable) = run(vectors::WYCHEPROOF_P256_P1363, false);
+        assert!(valid > 0 && invalid > 0);
+        assert_eq!(acceptable, 0);
+    }
+}

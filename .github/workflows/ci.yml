@@ -57,6 +57,26 @@ jobs:
         shell: bash
         env:
           RUSTDOCFLAGS: "-D warnings"
+  # The published signature vectors (tests/verify.rs, tests/otp_webauthn.rs)
+  # on the pure-Rust
+  # backends alone, with no AWS-LC in the build. The matrix above runs
+  # them on AWS-LC, and its unit tests compare both backends case by
+  # case.
+  pure-backends:
+    name: Signature vectors, pure-Rust backends
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+      - run: cargo test --no-default-features --features std,hash-sha2,sign-ed25519-pure,sign-p256-pure --test verify --test otp_webauthn -- --nocapture
+      - name: No AWS-LC in the build
+        run: |
+          if cargo tree --no-default-features --features std,hash-sha2,sign-ed25519-pure,sign-p256-pure -e normal | grep -q aws-lc; then
+            echo "aws-lc found"; exit 1
+          fi
+
   # The jobs below run on Linux only. Nightly-only jobs clear
   # RUSTFLAGS so a new nightly lint cannot fail them; the stable
   # matrix above keeps `-D warnings`.
